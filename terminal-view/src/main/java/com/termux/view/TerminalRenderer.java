@@ -272,13 +272,19 @@ public final class TerminalRenderer {
      * srcRect = run 中拼接后的 bitmap 区域,destRect = 屏上的行区域(同当前逐 cell 画法一致)。
      */
     private void flushSixelRun(Canvas canvas) {
-        if (bmpRunLen <= 0 || bmpRunBitmap == null) return;
-        bmpRunSrcRect.set((int) (bmpRunX0 * bmpRunCellW), (int) (bmpRunY0 * bmpRunCellH),
-                (int) ((bmpRunX0 + bmpRunLen) * bmpRunCellW), (int) ((bmpRunY0 + 1) * bmpRunCellH));
-        bmpRunDestRect.set(bmpRunStartCol * mFontWidth, bmpRunTop,
-                (bmpRunStartCol + bmpRunLen) * mFontWidth, bmpRunTop + mFontLineSpacing);
-        canvas.drawBitmap(bmpRunBitmap, bmpRunSrcRect, bmpRunDestRect, null);
+        if (bmpRunLen <= 0) return;
+        if (bmpRunBitmap != null) {
+            bmpRunSrcRect.set((int) (bmpRunX0 * bmpRunCellW), (int) (bmpRunY0 * bmpRunCellH),
+                    (int) ((bmpRunX0 + bmpRunLen) * bmpRunCellW), (int) ((bmpRunY0 + 1) * bmpRunCellH));
+            bmpRunDestRect.set(bmpRunStartCol * mFontWidth, bmpRunTop,
+                    (bmpRunStartCol + bmpRunLen) * mFontWidth, bmpRunTop + mFontLineSpacing);
+            canvas.drawBitmap(bmpRunBitmap, bmpRunSrcRect, bmpRunDestRect, null);
+        }
         bmpRunLen = 0;
+        // The bitmap map (TerminalBuffer.mTerminalBitmaps) is the owner of the image.
+        // Keeping a reference here between frames would pin a large bitmap after its
+        // cells scrolled away and the map entry was collected.
+        bmpRunBitmap = null;
     }
 
     private void drawTextRun(Canvas canvas, char[] text, int[] palette, float y, int startColumn, int runWidthColumns,

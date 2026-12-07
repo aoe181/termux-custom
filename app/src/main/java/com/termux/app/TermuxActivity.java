@@ -141,7 +141,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     /** Minimum interval between two checks of the same tool + check command. Reopening
      *  the drawer inside this window reuses the badge state instead of forking the
      *  check command (and a thread) again. */
-    private static final long TOGGLE_CHECK_TTL_MS = 5000;
+    private static final long TOGGLE_CHECK_TTL_MS = 10000;
 
     /** Completion time of the last check, keyed by {@link #toggleCheckKey(ToolItem)}. */
     private final java.util.Map<String, Long> mToggleCheckLastDone = new java.util.HashMap<>();
