@@ -15,6 +15,10 @@ public abstract class TerminalOutput {
     /** Write bytes to the terminal client. */
     public abstract void write(byte[] data, int offset, int count);
 
+    /** Notify the terminal client that the application requested a notification (OSC 9 / 777). */
+    public void onNotification(String title, String content) {
+    }
+
     /** Notify the terminal client that the terminal title has changed. */
     public abstract void titleChanged(String oldTitle, String newTitle);
 

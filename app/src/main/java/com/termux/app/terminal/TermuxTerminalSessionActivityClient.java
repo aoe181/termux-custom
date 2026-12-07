@@ -216,6 +216,12 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     }
 
     @Override
+    public void onNotification(@NonNull TerminalSession session, String title, String content) {
+        TermuxService service = mActivity.getTermuxService();
+        if (service != null) service.showNotification(title, content);
+    }
+
+    @Override
     public void onColorsChanged(@NonNull TerminalSession changedSession) {
         if (mActivity.getCurrentSession() == changedSession)
             updateBackgroundColor();

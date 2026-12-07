@@ -56,8 +56,19 @@ public class ITermImage {
 
     protected boolean mPreserveAspectRatio = true;
 
-    protected final StringBuilder mEncodedImage = new StringBuilder(/* Initial capacity. */ 4096);
+    /** Base64 chars received but not decoded yet (less than a 4-char group after a flush). */
+    protected final StringBuilder mEncodedRemainder = new StringBuilder(8);
+
+    /** Decoded bytes accumulated while the image is being read, finalized into
+     *  {@link #mDecodedImage} by {@link #decodeImage()}. */
+    protected byte[] mDecodedBuffer;
+    protected int mDecodedLength;
     protected byte[] mDecodedImage;
+
+    /** Decode the base64 payload in bounded slices as it arrives, so the full encoded
+     *  image is never kept in memory (it used to be accumulated in a StringBuilder and
+     *  copied again by toString() before decoding). Must be a multiple of 4. */
+    private static final int DECODE_CHUNK_SIZE = 64 * 1024;
 
     /** The current state of the {@link ImageState}. */
     protected ImageState mCurrentState = ImageState.INIT;
@@ -103,8 +114,10 @@ public class ITermImage {
     }
 
 
+    /** The not-yet-decoded base64 remainder. The full encoded image is no longer kept:
+     *  it is decoded incrementally as parts arrive. */
     public String getEncodedImage() {
-        return mEncodedImage.toString();
+        return mEncodedRemainder.toString();
     }
 
     public byte[] getDecodedImage() {
@@ -297,8 +310,7 @@ public class ITermImage {
                     int imageStartIndex = colonIndex + 1;
 
                     try {
-                        // Appending can cause an increase in capacity and cause an OOM.
-                        mEncodedImage.append(oscArgs.substring(imageStartIndex));
+                        appendEncodedData(oscArgs, imageStartIndex);
                     } catch (Throwable t) {
                         if (t instanceof OutOfMemoryError) System.gc();
                         setStateFailed("Collecting singlepart image" + " in osc argument string failed: " + t.getMessage());
@@ -323,8 +335,7 @@ public class ITermImage {
 
             if (index < oscArgs.length()) {
                 try {
-                    // Appending can cause an increase in capacity and cause an OOM.
-                    mEncodedImage.append(oscArgs.substring(index));
+                    appendEncodedData(oscArgs, index);
                 } catch (Throwable t) {
                     if (t instanceof OutOfMemoryError) System.gc();
                     setStateFailed("Collecting multipart image" + " in osc argument string failed: " + t.getMessage());
@@ -336,6 +347,73 @@ public class ITermImage {
             setStateFailed("Failed to read multipart image" + " in osc argument string: " + oscArgs);
             return false;
         }
+    }
+
+    /** Decode newly received base64 data right away instead of accumulating it, keeping
+     *  peak memory at the decoded size instead of encoded + copied + decoded. */
+    private void appendEncodedData(StringBuilder oscArgs, int index) {
+        final int length = oscArgs.length();
+
+        // Fast path: no whitespace to strip and no partial group left over.
+        if (mEncodedRemainder.length() == 0 && !containsWhitespace(oscArgs, index, length)) {
+            int offset = index;
+            while (offset + 4 <= length) {
+                int slice = Math.min(length - offset, DECODE_CHUNK_SIZE) & ~3;
+                if (slice < 4) break;
+                appendDecoded(Base64.decode(oscArgs.substring(offset, offset + slice), Base64.DEFAULT));
+                offset += slice;
+            }
+            if (offset < length) mEncodedRemainder.append(oscArgs, offset, length);
+            return;
+        }
+
+        // Slow path: Base64.DEFAULT ignores whitespace, so strip it while keeping
+        // 4-char groups aligned across parts.
+        for (int i = index; i < length; i++) {
+            char c = oscArgs.charAt(i);
+            if (c == '\n' || c == '\r' || c == ' ' || c == '\t') continue;
+            mEncodedRemainder.append(c);
+            if (mEncodedRemainder.length() >= DECODE_CHUNK_SIZE) flushEncodedGroups(false);
+        }
+    }
+
+    private static boolean containsWhitespace(StringBuilder oscArgs, int index, int length) {
+        for (int i = index; i < length; i++) {
+            char c = oscArgs.charAt(i);
+            if (c == '\n' || c == '\r' || c == ' ' || c == '\t') return true;
+        }
+        return false;
+    }
+
+    /** Decode complete 4-char groups from the remainder. If {@code endOfImage}, pad and
+     *  decode the last partial group too. */
+    private void flushEncodedGroups(boolean endOfImage) {
+        if (endOfImage) {
+            while (mEncodedRemainder.length() % 4 != 0) mEncodedRemainder.append('=');
+        }
+        while (mEncodedRemainder.length() >= 4) {
+            int slice = Math.min(mEncodedRemainder.length(), DECODE_CHUNK_SIZE) & ~3;
+            if (slice < 4) break;
+            String chunk = mEncodedRemainder.substring(0, slice);
+            mEncodedRemainder.delete(0, slice);
+            appendDecoded(Base64.decode(chunk, Base64.DEFAULT));
+        }
+    }
+
+    /** Append decoded bytes, growing geometrically. */
+    private void appendDecoded(byte[] decoded) {
+        if (decoded == null || decoded.length == 0) return;
+        int needed = mDecodedLength + decoded.length;
+        if (mDecodedBuffer == null) {
+            mDecodedBuffer = new byte[Math.max(needed, 4096)];
+        } else if (needed > mDecodedBuffer.length) {
+            int newLength = Math.max(needed, mDecodedBuffer.length * 2);
+            byte[] grown = new byte[newLength];
+            System.arraycopy(mDecodedBuffer, 0, grown, 0, mDecodedLength);
+            mDecodedBuffer = grown;
+        }
+        System.arraycopy(decoded, 0, mDecodedBuffer, mDecodedLength, decoded.length);
+        mDecodedLength = needed;
     }
 
     public synchronized boolean setMultiPartImageRead() {
@@ -359,26 +437,22 @@ public class ITermImage {
             return false;
         }
 
-        String encodedImageString = null;
         try {
-            if (mEncodedImage.length() < 1) {
+            // Decode whatever is left (padding the last partial group).
+            flushEncodedGroups(true);
+
+            if (mDecodedLength < 1) {
                 setStateFailed("Cannot decoded an empty image");
                 return false;
             }
 
-            while (mEncodedImage.length() % 4 != 0) {
-                mEncodedImage.append('=');
-            }
+            // Exact-size array: BitmapFactory is given image.length as the data length.
+            mDecodedImage = Arrays.copyOf(mDecodedBuffer, mDecodedLength);
+            mDecodedBuffer = null;
+            mDecodedLength = 0;
 
-            encodedImageString = mEncodedImage.toString();
-
-            // Clear original encoded image from memory as it is no longer needed.
-            mEncodedImage.setLength(0);
-            mEncodedImage.trimToSize();
-
-            mDecodedImage = Base64.decode(encodedImageString, Base64.DEFAULT);
-            if (mDecodedImage == null || mDecodedImage.length < 2) {
-                setStateFailed("The decoded image is not valid: " + Arrays.toString(mDecodedImage) + "\nimage: " + encodedImageString);
+            if (mDecodedImage.length < 2) {
+                setStateFailed("The decoded image is not valid: " + Arrays.toString(mDecodedImage));
                 return false;
             }
 
@@ -389,7 +463,7 @@ public class ITermImage {
                 Logger.logError(mClient, LOG_TAG, "Failed to decode image: " + t.getMessage());
                 System.gc();
             } else {
-                Logger.logStackTraceWithMessage(mClient, LOG_TAG, "Failed to decode image: " + encodedImageString, t);
+                Logger.logStackTraceWithMessage(mClient, LOG_TAG, "Failed to decode image", t);
             }
             setStateFailed(null);
             return false;

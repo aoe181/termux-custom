@@ -867,6 +867,29 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             TermuxConstants.TERMUX_APP_NOTIFICATION_CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW);
     }
 
+    /** Notification id for terminal requested notifications (OSC 9/777), separate from
+     *  the foreground service notification so one does not replace the other. */
+    private static final int TERMINAL_NOTIFICATION_ID = TermuxConstants.TERMUX_APP_NOTIFICATION_ID + 1;
+
+    /** Post a notification requested by a terminal application via OSC 9 or OSC 777. */
+    public void showNotification(String title, String content) {
+        if (content == null || content.isEmpty()) return;
+        NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (notificationManager == null) return;
+
+        Intent intent = TermuxActivity.newInstance(this);
+        PendingIntent contentIntent = PendingIntent.getActivity(this, 1, intent, PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder builder = NotificationUtils.geNotificationBuilder(this,
+            TermuxConstants.TERMUX_APP_NOTIFICATION_CHANNEL_ID, Notification.PRIORITY_DEFAULT,
+            title != null && !title.isEmpty() ? title : TermuxConstants.TERMUX_APP_NAME,
+            content, null, contentIntent, null, NotificationUtils.NOTIFICATION_MODE_SILENT);
+        if (builder == null) return;
+        builder.setSmallIcon(R.drawable.ic_service_notification);
+        builder.setColor(0xFF607D8B);
+        builder.setShowWhen(true);
+        notificationManager.notify(TERMINAL_NOTIFICATION_ID, builder.build());
+    }
+
     /** Update the shown foreground service notification after making any changes that affect it. */
     private synchronized void updateNotification() {
         if (mWakeLock == null && mShellManager.mTermuxSessions.isEmpty() && mShellManager.mTermuxTasks.isEmpty()) {

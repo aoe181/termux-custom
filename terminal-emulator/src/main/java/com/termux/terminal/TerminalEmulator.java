@@ -674,6 +674,12 @@ public final class TerminalEmulator {
         return isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE) || isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT);
     }
 
+    /** Send a focus in/out event if the application enabled DECSET 1004. */
+    public void sendFocusEvent(boolean hasFocus) {
+        if (!isDecsetInternalBitSet(DECSET_BIT_SEND_FOCUS_EVENTS)) return;
+        mSession.write(hasFocus ? "\033[I" : "\033[O");
+    }
+
     private void setDefaultTabStops() {
         for (int i = 0; i < mColumns; i++)
             mTabStop[i] = (i & 7) == 0 && i != 0;
@@ -689,8 +695,50 @@ public final class TerminalEmulator {
         // Per-chunk instead of per-code-point (the GC is throttled to once per 300s
         // anyway); per-character calls taxed the hottest loop in the app.
         mScreen.doTerminalBitmapsGC(300000);
-        for (int i = 0; i < length; i++)
-            processByte(buffer[i]);
+
+        int i = 0;
+        while (i < length) {
+            int runLength = 0;
+            if (canProcessAsciiRun()) {
+                while (i + runLength < length) {
+                    byte b = buffer[i + runLength];
+                    if (b < 0x20 || b > 0x7E) break;
+                    // The last column is where auto-wrap happens, keep it on the slow path.
+                    if (mCursorCol + runLength >= mRightMargin - 1) break;
+                    runLength++;
+                }
+            }
+            if (runLength > 0) {
+                emitAsciiRun(buffer, i, runLength);
+                i += runLength;
+            } else {
+                processByte(buffer[i]);
+                i++;
+            }
+        }
+    }
+
+    /** True when plain printable ASCII can be written without going through the
+     *  escape/UTF-8 state machine. An active line-drawing charset remaps some ASCII chars. */
+    private boolean canProcessAsciiRun() {
+        return mEscapeState == ESC_NONE && mUtf8ToFollow == 0 && !mInsertMode
+            && !mUseLineDrawingG0 && !mUseLineDrawingG1;
+    }
+
+    /** Write a run of printable ASCII at the cursor. Equivalent to {@link #emitCodePoint(int)}
+     *  per char, restricted to the no-wrap, no-insert, single-width case: the style cannot
+     *  change inside the run (no escape sequences), every char is a plain BMP char. */
+    private void emitAsciiRun(byte[] buffer, int offset, int length) {
+        final long style = getStyle();
+        TerminalRow row = mScreen.allocateFullLineIfNecessary(mScreen.externalToInternalRow(mCursorRow));
+        for (int i = 0; i < length; i++) {
+            row.setChar(mCursorCol + i, buffer[offset + i], style);
+        }
+        mLastEmittedCodePoint = buffer[offset + length - 1];
+        mCursorCol += length;
+        if (mCursorCol >= mRightMargin) mCursorCol = mRightMargin - 1;
+        // The run never includes the last column, so auto-wrap cannot be pending.
+        mAboutToAutoWrap = false;
     }
 
     /** Fast path for 100%-allocated Unicode blocks (no unassigned code points or
@@ -2824,6 +2872,18 @@ public final class TerminalEmulator {
                         return;
                     }
                     if (endOfInput) break;
+                }
+                break;
+            case 9: // iTerm2/ConEmu notification: OSC 9 ; message ST.
+                // ConEmu reuses OSC 9 for progress reports (9;4;state;progress), not notifications.
+                if (!textParameter.startsWith("4;")) mSession.onNotification(null, textParameter);
+                break;
+            case 777: // urxvt notification: OSC 777 ; notify ; title ; body ST.
+                if (textParameter.startsWith("notify;")) {
+                    int titleEnd = textParameter.indexOf(';', 7);
+                    String title = titleEnd < 0 ? null : textParameter.substring(7, titleEnd);
+                    String body = titleEnd < 0 ? textParameter.substring(7) : textParameter.substring(titleEnd + 1);
+                    mSession.onNotification(title, body);
                 }
                 break;
             case 10: // Set foreground color.

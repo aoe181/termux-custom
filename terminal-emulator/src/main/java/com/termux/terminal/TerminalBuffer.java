@@ -571,6 +571,7 @@ public final class TerminalBuffer {
                     effect &= ~bits;
                 }
                 line.mStyle[x] = TextStyle.encode(foreColor, backColor, effect);
+                line.markHasDrawableContent();
             }
         }
     }

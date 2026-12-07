@@ -51,6 +51,19 @@ public final class TerminalRow {
     boolean mHasNonOneWidthOrSurrogateChars;
     /** If this row has a {@link TerminalBitmap}. Used for performance only. */
     public boolean mHasTerminalBitmap;
+    /** Conservative cache for {@link #isBlankForColumns(int)}: when false the row is
+     *  provably plain spaces in the default style. Sticky true (only {@link #clear(long)}
+     *  recomputes it), so a false negative can never drop pixels. */
+    private boolean mHasDrawableContent;
+
+    /** True if a cell with this style would have to be painted (mirrors the checks in
+     *  {@link #isBlankForColumns(int)}). */
+    private static boolean isDrawableStyle(long style) {
+        return TextStyle.isTerminalBitmap(style)
+            || TextStyle.decodeEffect(style) != 0
+            || TextStyle.decodeBackColor(style) != TextStyle.COLOR_INDEX_BACKGROUND
+            || TextStyle.decodeForeColor(style) != TextStyle.COLOR_INDEX_FOREGROUND;
+    }
 
     /** Construct a blank row (containing only whitespace, ' ') with a specified style. */
     public TerminalRow(int columns, long style) {
@@ -63,6 +76,7 @@ public final class TerminalRow {
     /** NOTE: The sourceX2 is exclusive. */
     public void copyInterval(TerminalRow line, int sourceX1, int sourceX2, int destinationX) {
         mHasNonOneWidthOrSurrogateChars |= line.mHasNonOneWidthOrSurrogateChars;
+        mHasDrawableContent |= line.mHasDrawableContent;
         final int x1 = line.findStartOfColumn(sourceX1);
         final int x2 = line.findStartOfColumn(sourceX2);
         boolean startingFromSecondHalfOfWideChar = (sourceX1 > 0 && line.wideDisplayCharacterStartingAt(sourceX1 - 1));
@@ -149,6 +163,7 @@ public final class TerminalRow {
         mSpaceUsed = mColumns;
         mHasNonOneWidthOrSurrogateChars = false;
         mHasTerminalBitmap = false;
+        mHasDrawableContent = isDrawableStyle(style);
     }
 
     // https://github.com/steven676/Android-Terminal-Emulator/commit/9a47042620bec87617f0b4f5d50568535668fe26
@@ -160,6 +175,9 @@ public final class TerminalRow {
 
         if (!mHasTerminalBitmap && TextStyle.isTerminalBitmap(style)) {
             mHasTerminalBitmap = true;
+        }
+        if (!mHasDrawableContent && (codePoint != ' ' || isDrawableStyle(style))) {
+            mHasDrawableContent = true;
         }
 
         final int newCodePointDisplayWidth = WcWidth.width(codePoint);
@@ -293,6 +311,8 @@ public final class TerminalRow {
      *  background, or reverse video). Anything not provably plain is reported as visible, so
      *  a missed case degrades to the old behaviour instead of dropping pixels. */
     public boolean isBlankForColumns(int columnCount) {
+        // O(1) fast path: most rows on a mostly empty screen never had visible content.
+        if (!mHasDrawableContent) return true;
         final int used = getSpaceUsed();
         final int limit = Math.min(columnCount, used);
         for (int col = 0; col < limit; col++) {
@@ -313,6 +333,18 @@ public final class TerminalRow {
 
     public final long getStyle(int column) {
         return mStyle[column];
+    }
+
+    /** Mark the row as possibly drawable after a direct style write (see
+     *  {@link TerminalBuffer#setOrClearEffect}). Conservative: never clears the flag. */
+    void markHasDrawableContent() {
+        mHasDrawableContent = true;
+    }
+
+    /** False means every char is a single-width non-surrogate one, so the renderer can
+     *  skip per-char surrogate and width checks. */
+    public boolean hasOnlyOneWidthChars() {
+        return !mHasNonOneWidthOrSurrogateChars;
     }
 
 }

@@ -132,10 +132,12 @@ public final class TerminalRenderer {
             boolean lastRunFontWidthMismatch = false;
             int currentCharIndex = 0;
             float measuredWidthForRun = 0.f;
+            // All chars are single-width non-surrogates: skip per-char width/surrogate checks.
+            final boolean simpleRow = lineObject.hasOnlyOneWidthChars();
 
             for (int column = 0; column < columns; ) {
                 final char charAtIndex = line[currentCharIndex];
-                final boolean charIsHighsurrogate = Character.isHighSurrogate(charAtIndex);
+                final boolean charIsHighsurrogate = !simpleRow && Character.isHighSurrogate(charAtIndex);
                 final int charsForCodePoint = charIsHighsurrogate ? 2 : 1;
                 final int codePoint = charIsHighsurrogate ? Character.toCodePoint(charAtIndex, line[currentCharIndex + 1]) : charAtIndex;
                 final long style = lineObject.getStyle(column);
@@ -190,7 +192,7 @@ public final class TerminalRenderer {
                 }
                 // 非位图 cell:位图 run 结束
                 flushSixelRun(canvas);
-                final int codePointWcWidth = WcWidth.width(codePoint);
+                final int codePointWcWidth = simpleRow ? 1 : WcWidth.width(codePoint);
                 final boolean insideCursor = (cursorX == column || (codePointWcWidth == 2 && cursorX == column + 1));
                 final boolean insideSelection = column >= selx1 && column <= selx2;
 
@@ -245,10 +247,12 @@ public final class TerminalRenderer {
                 measuredWidthForRun += measuredCodePointWidth;
                 column += codePointWcWidth;
                 currentCharIndex += charsForCodePoint;
-                while (currentCharIndex < charsUsedInLine && WcWidth.width(line, currentCharIndex) <= 0) {
-                    // Eat combining chars so that they are treated as part of the last non-combining code point,
-                    // instead of e.g. being considered inside the cursor in the next run.
-                    currentCharIndex += Character.isHighSurrogate(line[currentCharIndex]) ? 2 : 1;
+                if (!simpleRow) {
+                    while (currentCharIndex < charsUsedInLine && WcWidth.width(line, currentCharIndex) <= 0) {
+                        // Eat combining chars so that they are treated as part of the last non-combining code point,
+                        // instead of e.g. being considered inside the cursor in the next run.
+                        currentCharIndex += Character.isHighSurrogate(line[currentCharIndex]) ? 2 : 1;
+                    }
                 }
             }
 

@@ -28,4 +28,9 @@ public class TermuxTerminalSessionServiceClient extends TermuxTerminalSessionCli
             termuxSession.getExecutionCommand().mPid = pid;
     }
 
+    @Override
+    public void onNotification(@NonNull TerminalSession session, String title, String content) {
+        mService.showNotification(title, content);
+    }
+
 }
