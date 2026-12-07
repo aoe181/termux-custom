@@ -410,6 +410,13 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         unregisterTermuxActivityBroadcastReceiver();
         getDrawer().closeDrawers();
+
+        // Do not keep the last Toast (and the view/context it holds) alive while
+        // the activity is not visible.
+        if (mLastToast != null) {
+            mLastToast.cancel();
+            mLastToast = null;
+        }
     }
 
     @Override

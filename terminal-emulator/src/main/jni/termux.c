@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
@@ -215,4 +216,12 @@ JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_waitFor(JNIEnv* TERMUX_UNUSE
 JNIEXPORT void JNICALL Java_com_termux_terminal_JNI_close(JNIEnv* TERMUX_UNUSED(env), jclass TERMUX_UNUSED(clazz), jint fileDescriptor)
 {
     close(fileDescriptor);
+}
+
+JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_setDumpable(JNIEnv* TERMUX_UNUSED(env), jclass TERMUX_UNUSED(clazz))
+{
+    // Android mounts /proc with hidepid=invisible, which hides non-dumpable processes even from
+    // processes with the same UID. Non-debuggable app processes are made non-dumpable, so the
+    // Termux shell cannot inspect the app process (htop/ps/smaps) unless this is set.
+    return prctl(PR_SET_DUMPABLE, 1, 0, 0, 0);
 }

@@ -40,6 +40,15 @@ public class TermuxApplication extends Application {
         // Init app wide SharedProperties loaded from termux.properties
         TermuxAppSharedProperties properties = TermuxAppSharedProperties.init(context);
 
+        // Opt-in: make this process dumpable so the Termux shell can inspect it through /proc.
+        // Android mounts /proc with hidepid=invisible, which hides non-dumpable processes even
+        // from the same UID, and non-debuggable app processes are non-dumpable by default.
+        if (properties.isProcessInspectionAllowed()) {
+            if (!com.termux.terminal.TerminalSession.setProcessDumpable()) {
+                Logger.logWarn(LOG_TAG, "Failed to make process dumpable for /proc inspection");
+            }
+        }
+
         // Init app wide shell manager
         TermuxShellManager shellManager = TermuxShellManager.init(context);
 

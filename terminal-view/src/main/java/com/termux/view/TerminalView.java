@@ -1469,6 +1469,11 @@ public final class TerminalView extends View {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
 
+        // These callbacks hold this view (and through it the activity) and keep
+        // re-posting themselves: stop them or the window is leaked after detach.
+        stopTerminalCursorBlinker();
+        removeCallbacks(mShowFloatingToolbar);
+
         if (mTextSelectionCursorController != null) {
             // Might solve the following exception
             // android.view.WindowLeaked: Activity com.termux.app.TermuxActivity has leaked window android.widget.PopupWindow

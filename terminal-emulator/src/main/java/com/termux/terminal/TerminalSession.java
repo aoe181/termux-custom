@@ -298,6 +298,18 @@ public final class TerminalSession extends TerminalOutput {
         return mShellPid;
     }
 
+    /**
+     * Allow processes with the same UID (like the Termux shell) to inspect this process through
+     * `/proc`, which is mounted with `hidepid=invisible` and hides non-dumpable processes even
+     * from the same UID. Android normally makes non-debuggable app processes non-dumpable, which
+     * is why `htop`/`ps` cannot see the app process in a release build.
+     *
+     * @return Returns {@code true} if the process was made dumpable.
+     */
+    public static boolean setProcessDumpable() {
+        return JNI.setDumpable() == 0;
+    }
+
     /** Returns the shell's working directory or null if it was unavailable. */
     public String getCwd() {
         if (mShellPid < 1) {

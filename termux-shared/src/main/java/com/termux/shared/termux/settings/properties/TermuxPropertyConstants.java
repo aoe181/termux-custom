@@ -120,6 +120,12 @@ public final class TermuxPropertyConstants {
     /** Defines the key for whether to enforce character based input to fix the issue where for some devices like Samsung, the letters might not appear until enter is pressed */
     public static final String KEY_ENFORCE_CHAR_BASED_INPUT =  "enforce-char-based-input"; // Default: "enforce-char-based-input"
 
+    /** Defines the key for whether same-UID processes (the Termux shell) may inspect this app
+     * process through `/proc`. Android mounts `/proc` with `hidepid=invisible` and makes
+     * non-debuggable app processes non-dumpable, so `htop`/`ps` cannot see the app process in a
+     * release build without this. Opt-in because it widens what the shell can read. */
+    public static final String KEY_ALLOW_PROCESS_INSPECTION = "allow-process-inspection"; // Default: "allow-process-inspection"
+
 
 
     /** Defines the key for whether text for the extra keys buttons should be all capitalized automatically */
@@ -404,6 +410,7 @@ public final class TermuxPropertyConstants {
         KEY_DISABLE_HARDWARE_KEYBOARD_SHORTCUTS,
         KEY_DISABLE_TERMINAL_SESSION_CHANGE_TOAST,
         KEY_ENFORCE_CHAR_BASED_INPUT,
+        KEY_ALLOW_PROCESS_INSPECTION,
         KEY_EXTRA_KEYS_TEXT_ALL_CAPS,
         KEY_HIDE_SOFT_KEYBOARD_ON_STARTUP,
         KEY_RUN_TERMUX_AM_SOCKET_SERVER,
@@ -453,6 +460,7 @@ public final class TermuxPropertyConstants {
         KEY_DISABLE_HARDWARE_KEYBOARD_SHORTCUTS,
         KEY_DISABLE_TERMINAL_SESSION_CHANGE_TOAST,
         KEY_ENFORCE_CHAR_BASED_INPUT,
+        KEY_ALLOW_PROCESS_INSPECTION,
         KEY_HIDE_SOFT_KEYBOARD_ON_STARTUP,
         KEY_TERMINAL_ONCLICK_URL_OPEN,
         KEY_USE_CTRL_SPACE_WORKAROUND,

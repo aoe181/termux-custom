@@ -38,4 +38,11 @@ final class JNI {
     /** Close a file descriptor through the close(2) system call. */
     public static native void close(int fileDescriptor);
 
+    /**
+     * Set the process dumpable state, see `prctl(2)` `PR_SET_DUMPABLE`.
+     *
+     * @return 0 on success, -1 on failure.
+     */
+    public static native int setDumpable();
+
 }
