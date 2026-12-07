@@ -58,6 +58,15 @@ public class ToolItem {
         this.command = command;
     }
 
+    /** Fresh instance with the persisted fields only (runtime state excluded), used to
+     *  hand out the cached tool list without letting callers mutate the cache. */
+    public ToolItem copy() {
+        ToolItem t = new ToolItem(id, name, icon, command);
+        t.checkCommand = checkCommand;
+        t.locked = locked;
+        return t;
+    }
+
     private static final String KEY_ID = "id";
     private static final String KEY_NAME = "name";
     private static final String KEY_ICON = "icon";

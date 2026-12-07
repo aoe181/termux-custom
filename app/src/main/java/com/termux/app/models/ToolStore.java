@@ -19,8 +19,23 @@ public class ToolStore {
     private static final String LOG_TAG = "ToolStore";
     private static final String FILE_NAME = "ZDY.json";
 
+    /** Last parsed list, reused while the file's mtime and size are unchanged. The
+     *  drawer reloads on every open, and parsing the same untouched file again only
+     *  creates garbage. Callers always get copies, never this list. */
+    private static List<ToolItem> sCachedTools;
+    private static long sCachedMtime = Long.MIN_VALUE;
+    private static long sCachedSize = -1;
+
     private static String getFilePath() {
         return TermuxConstants.TERMUX_HOME_DIR_PATH + "/.termux/" + FILE_NAME;
+    }
+
+    /** Fresh instances: the adapter mutates its list (add/remove/drag), which must not
+     *  leak into the cache. */
+    private static List<ToolItem> copyOf(List<ToolItem> tools) {
+        List<ToolItem> copy = new java.util.ArrayList<>(tools.size());
+        for (ToolItem t : tools) copy.add(t.copy());
+        return copy;
     }
 
     /** Load tools from disk. First run returns defaults and persists them.
@@ -28,9 +43,16 @@ public class ToolStore {
      *  tools can be recovered by hand: every later save would otherwise destroy them. */
     public static List<ToolItem> load(Context context) {
         String path = getFilePath();
+        java.io.File file = new java.io.File(path);
+        long mtime = file.lastModified();
+        long size = file.length();
+        if (sCachedTools != null && mtime == sCachedMtime && size == sCachedSize) {
+            return copyOf(sCachedTools);
+        }
+
         List<ToolItem> tools = null;
         StringBuilder data = new StringBuilder();
-        boolean fileExists = new java.io.File(path).exists();
+        boolean fileExists = file.exists();
         if (FileUtils.readTextFromFile(LOG_TAG, path, StandardCharsets.UTF_8, data, true) == null) {
             tools = ToolItem.listFromJson(data.toString());
         }
@@ -71,13 +93,20 @@ public class ToolStore {
                 }
             }
         }
-        return tools;
+
+        // The file may have been (re)written above; take its current stamp.
+        sCachedTools = tools;
+        sCachedMtime = file.lastModified();
+        sCachedSize = file.length();
+        return copyOf(tools);
     }
 
     /** Persist tools to disk. Returns true on success.
      *  Written via a temp file + rename so an interrupted write (crash, full storage)
      *  cannot leave a half-written file that would later parse as corrupt. */
     public static boolean save(Context context, List<ToolItem> tools) {
+        // The next load must re-read the file instead of trusting the old stamp.
+        sCachedTools = null;
         String path = getFilePath();
         String json;
         try {

@@ -53,6 +53,9 @@ public final class TerminalRenderer {
     private Bitmap bmpRunBitmap;
     private int bmpRunX0, bmpRunY0, bmpRunLen, bmpRunStartCol;
     private float bmpRunTop, bmpRunCellW, bmpRunCellH;
+    /** Reused draw rects: flush runs once per row segment per frame. */
+    private final Rect bmpRunSrcRect = new Rect();
+    private final RectF bmpRunDestRect = new RectF();
 
     public TerminalRenderer(int textSize, Typeface typeface) {
         mTextSize = textSize;
@@ -151,8 +154,15 @@ public final class TerminalRenderer {
                             bmpRunStartCol = column;
                             bmpRunTop = heightOffset - mFontLineSpacing;
                             Rect runRect = mEmulator.getScreen().getSixelRect(style);
-                            bmpRunCellW = runRect.width();
-                            bmpRunCellH = runRect.height();
+                            if (runRect == null) {
+                                // Bitmap collected between the two lookups (GC runs on the
+                                // emulator thread): drop the run, this cell stays empty.
+                                bmpRunBitmap = null;
+                                bmpRunLen = 0;
+                            } else {
+                                bmpRunCellW = runRect.width();
+                                bmpRunCellH = runRect.height();
+                            }
                         } else {
                             bmpRunLen++;
                         }
@@ -263,11 +273,11 @@ public final class TerminalRenderer {
      */
     private void flushSixelRun(Canvas canvas) {
         if (bmpRunLen <= 0 || bmpRunBitmap == null) return;
-        Rect srcRect = new Rect((int) (bmpRunX0 * bmpRunCellW), (int) (bmpRunY0 * bmpRunCellH),
+        bmpRunSrcRect.set((int) (bmpRunX0 * bmpRunCellW), (int) (bmpRunY0 * bmpRunCellH),
                 (int) ((bmpRunX0 + bmpRunLen) * bmpRunCellW), (int) ((bmpRunY0 + 1) * bmpRunCellH));
-        RectF destRect = new RectF(bmpRunStartCol * mFontWidth, bmpRunTop,
+        bmpRunDestRect.set(bmpRunStartCol * mFontWidth, bmpRunTop,
                 (bmpRunStartCol + bmpRunLen) * mFontWidth, bmpRunTop + mFontLineSpacing);
-        canvas.drawBitmap(bmpRunBitmap, srcRect, destRect, null);
+        canvas.drawBitmap(bmpRunBitmap, bmpRunSrcRect, bmpRunDestRect, null);
         bmpRunLen = 0;
     }
 

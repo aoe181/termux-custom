@@ -138,6 +138,19 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
      *  the results of other tools that are still running. */
     private final java.util.Map<String, Long> mToggleCheckToken = new java.util.HashMap<>();
 
+    /** Minimum interval between two checks of the same tool + check command. Reopening
+     *  the drawer inside this window reuses the badge state instead of forking the
+     *  check command (and a thread) again. */
+    private static final long TOGGLE_CHECK_TTL_MS = 5000;
+
+    /** Completion time of the last check, keyed by {@link #toggleCheckKey(ToolItem)}. */
+    private final java.util.Map<String, Long> mToggleCheckLastDone = new java.util.HashMap<>();
+
+    /** Shared executor for toggle checks: at most two shell forks at a time, and no
+     *  thread stack churn per check. Shut down in {@link #onDestroy()}. */
+    private final java.util.concurrent.ExecutorService mToggleCheckExecutor =
+        java.util.concurrent.Executors.newFixedThreadPool(2, r -> new Thread(r, "toggle-check"));
+
     /** Predictive back callback (Android 13+). */
     private androidx.activity.OnBackPressedCallback mBackCallback;
 
@@ -409,6 +422,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         // tools adapter, so leaving them queued keeps the activity alive and lets a late
         // task touch a destroyed view hierarchy.
         mMainHandler.removeCallbacksAndMessages(null);
+        mToggleCheckExecutor.shutdownNow();
 
         if (mIsInvalidState) return;
 
@@ -687,7 +701,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     boolean wasOn = tool.state != null && tool.state == 1;
                     tool.state = null;
                     tool.startGraceUntil = wasOn ? 0 : System.currentTimeMillis() + TOGGLE_START_GRACE_MS;
-                    mToolsAdapter.notifyDataSetChanged();
+                    notifyToolChanged(tool);
                     // Forced recheck invalidates any result still in flight from before the
                     // toggle ran, so a stale pre-toggle state cannot land after the reset.
                     // Look the tool up again when the timer fires: reopening the drawer
@@ -704,7 +718,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     // a still-off badge turns red instead of sitting grey forever.
                     if (tool.startGraceUntil > 0) {
                         mMainHandler.postDelayed(() -> {
-                            if (mToolsAdapter != null) mToolsAdapter.notifyDataSetChanged();
+                            ToolItem live = findLiveTool(tool);
+                            if (live != null) notifyToolChanged(live);
                         }, TOGGLE_START_GRACE_MS);
                     }
                 }
@@ -888,9 +903,28 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         return null;
     }
 
+    /** TTL key: a changed check command must not inherit the old timestamp. */
+    private static String toggleCheckKey(ToolItem tool) {
+        return tool.id + "\n" + tool.checkCommand;
+    }
+
+    /** Drop every bookkeeping entry for a tool (edited/removed): in-flight slot,
+     *  token and TTL timestamp. */
+    private void clearToggleCheckState(String toolId) {
+        synchronized (mToggleChecksInFlight) {
+            mToggleChecksInFlight.remove(toolId);
+            mToggleCheckToken.remove(toolId);
+            java.util.Iterator<String> it = mToggleCheckLastDone.keySet().iterator();
+            while (it.hasNext()) {
+                if (it.next().startsWith(toolId + "\n")) it.remove();
+            }
+        }
+    }
+
     /** @param force start a check even if one for this tool is already running */
     private void refreshToggleState(ToolItem tool, boolean force) {
         if (!tool.isToggle()) return;
+        final String checkKey = toggleCheckKey(tool);
         final long token;
         synchronized (mToggleChecksInFlight) {
             Long tokenObj = mToggleCheckToken.get(tool.id);
@@ -901,9 +935,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             mToggleChecksInFlight.put(tool.id, token);
         }
         final String checkCommand = tool.checkCommand;
-        new Thread(() -> {
+        Runnable check = () -> {
             Integer state = runToggleCheck(checkCommand);
             synchronized (mToggleChecksInFlight) {
+                mToggleCheckLastDone.put(checkKey, System.currentTimeMillis());
                 // Only clear the slot if this attempt still owns it.
                 if (Long.valueOf(token).equals(mToggleChecksInFlight.get(tool.id)))
                     mToggleChecksInFlight.remove(tool.id);
@@ -915,7 +950,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             // a private handler that onDestroy cannot clear, so a late check result
             // would still touch the view hierarchy of a destroyed activity.
             mMainHandler.post(() -> {
-                if (mToolsAdapter == null) return;
+                if (mToolsAdapter == null || isDestroyed()) return;
                 // The drawer list gets reloaded on every open, so the instance captured
                 // when this check started may already have been replaced. Write the
                 // result into the instance that is on screen now, otherwise the badge
@@ -925,14 +960,33 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 // The command may have been edited while the check was running.
                 if (!checkCommand.equals(live.checkCommand)) return;
                 live.state = state;
-                mToolsAdapter.notifyDataSetChanged();
+                notifyToolChanged(live);
             });
-        }).start();
+        };
+        try {
+            mToggleCheckExecutor.execute(check);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // Executor already shut down (activity destroyed): drop the slot.
+            synchronized (mToggleChecksInFlight) {
+                if (Long.valueOf(token).equals(mToggleChecksInFlight.get(tool.id)))
+                    mToggleChecksInFlight.remove(tool.id);
+            }
+        }
     }
 
-    /** Re-check all toggle tools. */
+    /** Repaint a single tool cell instead of rebinding the whole grid. */
+    private void notifyToolChanged(ToolItem tool) {
+        if (mToolsAdapter == null) return;
+        int index = mToolsAdapter.getTools().indexOf(tool);
+        if (index >= 0) mToolsAdapter.notifyItemChanged(index);
+    }
+
+    /** Re-check all toggle tools, skipping checks that finished within the TTL. Only
+     *  this bulk path (drawer open / startup / after an edit) applies the TTL: targeted
+     *  rechecks after a toggle must still run to catch slow-starting services. */
     private void refreshAllToggleStates() {
         if (mToolsAdapter == null) return;
+        List<ToolItem> toCheck = new java.util.ArrayList<>();
         synchronized (mToggleChecksInFlight) {
             // Bump a tool's token only when no check for it is currently running: a check
             // still in flight is already this fresh, so reusing it (instead of bumping)
@@ -940,13 +994,14 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             for (ToolItem t : mToolsAdapter.getTools()) {
                 if (!t.isToggle()) continue;
                 if (mToggleChecksInFlight.containsKey(t.id)) continue;
+                Long lastDone = mToggleCheckLastDone.get(toggleCheckKey(t));
+                if (lastDone != null && System.currentTimeMillis() - lastDone < TOGGLE_CHECK_TTL_MS) continue;
                 Long token = mToggleCheckToken.get(t.id);
                 mToggleCheckToken.put(t.id, token == null ? 1L : token + 1L);
+                toCheck.add(t);
             }
         }
-        for (ToolItem t : mToolsAdapter.getTools()) {
-            if (t.isToggle()) refreshToggleState(t);
-        }
+        for (ToolItem t : toCheck) refreshToggleState(t);
     }
 
     /** Run a toggle tool's check command outside the terminal; exit code 0 = on. */
@@ -1255,10 +1310,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     // or its check command changed, so a stale entry cannot linger in
                     // the maps and the next refresh starts a check of the new command.
                     if (!tool.isToggle() || checkChanged) {
-                        synchronized (mToggleChecksInFlight) {
-                            mToggleChecksInFlight.remove(tool.id);
-                            mToggleCheckToken.remove(tool.id);
-                        }
+                        clearToggleCheckState(tool.id);
                     }
                     mToolsAdapter.notifyDataSetChanged();
                 }
@@ -1324,10 +1376,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     .setPositiveButton(R.string.tools_delete, (cd, cw) -> {
                         mToolsAdapter.removeTool(tool);
                         // Drop any in-flight check slot for the removed tool.
-                        synchronized (mToggleChecksInFlight) {
-                            mToggleChecksInFlight.remove(tool.id);
-                            mToggleCheckToken.remove(tool.id);
-                        }
+                        clearToggleCheckState(tool.id);
                         if (!ToolStore.save(this, mToolsAdapter.getTools()))
                             Logger.showToast(this, getString(R.string.tools_save_failed), false);
                         dialog.dismiss();
