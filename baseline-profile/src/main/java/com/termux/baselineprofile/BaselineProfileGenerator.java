@@ -269,23 +269,17 @@ public class BaselineProfileGenerator {
         }
         int width = device.getDisplayWidth();
         int height = device.getDisplayHeight();
+        // DrawerLayout's usable edge zone on the CI emulator ends just beyond ~8% of the
+        // screen width, so keep starts at or closer to the edge than the proven 8% gesture.
         int[][] gestures = new int[][]{
-            {width * 12 / 100, height * 42 / 100, width * 72 / 100, height * 42 / 100, 30},
-            {width * 16 / 100, height * 55 / 100, width * 78 / 100, height * 55 / 100, 40},
-            {width * 10 / 100, height * 34 / 100, width * 68 / 100, height * 34 / 100, 25}
+            {width * 8 / 100, height * 35 / 100, width * 65 / 100, height * 35 / 100, 25},
+            {width * 8 / 100, height * 50 / 100, width * 65 / 100, height * 50 / 100, 25},
+            {width * 7 / 100, height * 42 / 100, width * 65 / 100, height * 42 / 100, 25},
+            {width * 6 / 100, height * 42 / 100, width * 65 / 100, height * 42 / 100, 25},
+            {width * 5 / 100, height * 42 / 100, width * 65 / 100, height * 42 / 100, 25}
         };
-        for (int[] gesture : gestures) {
-            device.waitForIdle(150);
-            if (!device.swipe(
-                gesture[0], gesture[1], gesture[2], gesture[3], gesture[4])) {
-                continue;
-            }
-            if (findVisible(device, target, 2_500) != null) {
-                SystemClock.sleep(450);
-                if (findVisibleNow(device, target) != null) {
-                    return;
-                }
-            }
+        if (tryOpenDrawer(device, target, gestures)) {
+            return;
         }
         throw new AssertionError(
             "Left drawer did not open (" + stage + ") on " + width + "x" + height);
@@ -300,10 +294,20 @@ public class BaselineProfileGenerator {
         int width = device.getDisplayWidth();
         int height = device.getDisplayHeight();
         int[][] gestures = new int[][]{
-            {width * 88 / 100, height * 42 / 100, width * 28 / 100, height * 42 / 100, 30},
-            {width * 84 / 100, height * 55 / 100, width * 22 / 100, height * 55 / 100, 40},
-            {width * 90 / 100, height * 34 / 100, width * 32 / 100, height * 34 / 100, 25}
+            {width * 92 / 100, height * 35 / 100, width * 35 / 100, height * 35 / 100, 25},
+            {width * 92 / 100, height * 50 / 100, width * 35 / 100, height * 50 / 100, 25},
+            {width * 93 / 100, height * 42 / 100, width * 35 / 100, height * 42 / 100, 25},
+            {width * 94 / 100, height * 42 / 100, width * 35 / 100, height * 42 / 100, 25},
+            {width * 95 / 100, height * 42 / 100, width * 35 / 100, height * 42 / 100, 25}
         };
+        if (tryOpenDrawer(device, target, gestures)) {
+            return;
+        }
+        throw new AssertionError(
+            "Right drawer did not open on " + width + "x" + height);
+    }
+
+    private static boolean tryOpenDrawer(UiDevice device, BySelector target, int[][] gestures) {
         for (int[] gesture : gestures) {
             device.waitForIdle(150);
             if (!device.swipe(
@@ -313,12 +317,11 @@ public class BaselineProfileGenerator {
             if (findVisible(device, target, 2_500) != null) {
                 SystemClock.sleep(450);
                 if (findVisibleNow(device, target) != null) {
-                    return;
+                    return true;
                 }
             }
         }
-        throw new AssertionError(
-            "Right drawer did not open on " + width + "x" + height);
+        return false;
     }
 
     private static UiObject2 swipeToolbarToTextInput(UiDevice device, String packageName) {
