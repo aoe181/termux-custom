@@ -1357,7 +1357,13 @@ public final class TerminalView extends View {
                     mCursorVisible = !mCursorVisible;
                     //mClient.logVerbose(LOG_TAG, "Toggling cursor blink state to " + mCursorVisible);
                     mEmulator.setCursorBlinkState(mCursorVisible);
-                    invalidate();
+                    // Only redraw if the cursor is enabled and actually inside the visible
+                    // viewport; otherwise toggling its blink state cannot change the screen.
+                    if (mEmulator.isCursorEnabled()) {
+                        int cursorRow = mEmulator.getCursorRow();
+                        if (cursorRow >= mTopRow && cursorRow < mTopRow + mEmulator.mRows)
+                            invalidate();
+                    }
                 }
             } finally {
                 // Recall the Runnable after mBlinkRate milliseconds to toggle the blink state

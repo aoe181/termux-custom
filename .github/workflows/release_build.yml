@@ -37,6 +37,9 @@ jobs:
           echo "name=${VERSION_NAME}+${SHA7}" >> $GITHUB_OUTPUT
           echo "tag=v${VERSION_NAME}-r${VERSION_CODE}.${SHA7}" >> $GITHUB_OUTPUT
 
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
       - name: Build arm64 release APK
         env:
           TERMUX_APP_VERSION_NAME: ${{ steps.version.outputs.name }}

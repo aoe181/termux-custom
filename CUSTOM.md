@@ -129,11 +129,15 @@
 | ASCII 输出批量写入 | `TerminalEmulator.emitAsciiRun()` 调用新增的 `TerminalRow.setAsciiRun()`：连续可打印 ASCII 一次 `Arrays.fill(mStyle)` + 直接写 `mText`，跳过逐字符 `setChar()` 的边界/宽度检查；宽字符行或位图样式自动回退原路径 |
 | 渲染器判断预计算 | `TerminalRenderer` 构造时预计算 ASCII 字体宽度不匹配表（按实际宽度与单宽两张表），热循环不再逐字符做浮点除法；光标颜色改用局部 `palette` 引用 |
 | 样式刷新去冗余 | 新建会话 `ACTION_RELOAD_STYLE` 时：背景色缓存跳过同色 `decorView.setBackgroundColor()`；`TermuxTerminalViewClient` 复用焦点监听器；`KeyboardUtils` 跳过已生效的输入法 flag / `SOFT_INPUT_ADJUST_RESIZE` 窗口设置；`TermuxService.createTermuxSession()` 的 Debug 日志字符串仅在 Debug 级别构造 |
+| 文本文件读写日志守卫 | `FileUtils.readTextFromFile()`/`writeTextToFile()` 的 Verbose 日志会先构造整段文件内容的截断副本再判断级别；现仅在 Verbose 级别构造，减少启动读取 properties 与每次进程启动写 `termux.env` 的临时字符串分配 |
+| 光标闪烁跳过无效重绘 | 光标被 DECSET 隐藏或滚动到视口外时，切换闪烁状态不会改变画面，`TerminalCursorBlinkerRunnable` 不再调用 `invalidate()`（闪烁默认仍为关闭） |
+| ZDY 开关检查去外部进程 | `oc-AI` 的 `checkCommand` 改为纯 bash 遍历取最新 `service-*.json` + `=~` 提取 pid，去掉 `ls`/`head`/`jq` 子进程（仓库外 `~/.termux/ZDY.json`） |
 
 ### 构建/工程
 | 改动 | 说明 |
 |---|---|
-| 云构建流水线 | release+debug 双包、Gradle cache、pre-release 自动保留最近 8 个 |
+| 云构建流水线 | release+debug 双包、Gradle cache、pre-release 自动保留最近 8 个；构建前运行 `testDebugUnitTest` 覆盖 terminal-emulator 等单元测试 |
+| Baseline Profile | 接入 `androidx.baselineprofile` 1.5.0 + `profileinstaller:1.4.1`；`:baseline-profile` 模块用 Java 编写启动生成器/`StartupBenchmarks`，GMD 配置 Pixel 6 API 31 AOSP。默认 `automaticGenerationDuringBuild=false`，常规 release 构建不启动模拟器；需显式运行 `./gradlew :app:generateBaselineProfile` 生成 `app/src/main/generated/baselineProfiles/`（`baseline-prof.txt` + `startup-prof.txt`）后提交（测试 APK 签名与 app 的 `custom` 签名保持一致） |
 | bootstrap 下载前置 | ndk-build 的 `.incbin` 需要 zip 先就位（上游任务顺序 bug） |
 | bootstrap 版本 | 对齐上游 `2026.02.12-r1` + `%2B`/`apt.android-7` 编码 |
 

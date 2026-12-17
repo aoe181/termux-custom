@@ -1,1 +1,1 @@
-include ':app', ':termux-shared', ':terminal-emulator', ':terminal-view'
+include ':app', ':baseline-profile', ':termux-shared', ':terminal-emulator', ':terminal-view'
