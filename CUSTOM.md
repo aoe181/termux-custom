@@ -137,7 +137,7 @@
 | 改动 | 说明 |
 |---|---|
 | 云构建流水线 | release+debug 双包、Gradle cache、pre-release 自动保留最近 8 个；构建前运行 `testDebugUnitTest` 覆盖 terminal-emulator 等单元测试 |
-| Baseline Profile | 接入 `androidx.baselineprofile` 1.5.0 + `profileinstaller:1.4.1`；`:baseline-profile` 模块用 Java 编写启动生成器/`StartupBenchmarks`，GMD 配置 Pixel 6 API 31 AOSP。默认 `automaticGenerationDuringBuild=false`，常规 release 构建不启动模拟器；需显式运行 `./gradlew :app:generateBaselineProfile` 生成 `app/src/main/generated/baselineProfiles/`（`baseline-prof.txt` + `startup-prof.txt`）后提交（测试 APK 签名与 app 的 `custom` 签名保持一致） |
+| Baseline Profile | 接入 `androidx.baselineprofile` 1.5.0 + `profileinstaller:1.4.1`；`:baseline-profile` 模块用 Java 编写启动生成器/`StartupBenchmarks`，GMD 配置 Pixel 6 API 31 AOSP。默认 `automaticGenerationDuringBuild=false`，常规 release 构建不启动模拟器；如需生成，手动触发 `baseline_profile.yml`（GitHub-hosted Ubuntu KVM + GMD 运行 `:app:generateBaselineProfile` 并上传产物）或本机执行 `./gradlew :app:generateBaselineProfile`，将 `app/src/main/generated/baselineProfiles/`（`baseline-prof.txt` + `startup-prof.txt`）提交（测试 APK 签名与 app 的 `custom` 签名保持一致） |
 | bootstrap 下载前置 | ndk-build 的 `.incbin` 需要 zip 先就位（上游任务顺序 bug） |
 | bootstrap 版本 | 对齐上游 `2026.02.12-r1` + `%2B`/`apt.android-7` 编码 |
 
