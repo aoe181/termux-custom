@@ -19,6 +19,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import kotlin.Unit;
@@ -131,27 +132,29 @@ public class BaselineProfileGenerator {
                 launchTermux(scope, device, packageName);
 
                 // Open the left drawer and create a second session.
-                openLeftDrawer(device, packageName);
+                openLeftDrawer(device, packageName, "initial");
                 waitForVisible(device, By.res(packageName, "new_session_button"), 5_000).click();
-                device.waitForIdle(700);
+                waitUntilNotVisible(
+                    device, By.res(packageName, "new_session_button"), 5_000);
                 SystemClock.sleep(500);
 
                 // Reopen the drawer, wait for both session rows, then switch to the first session.
-                openLeftDrawer(device, packageName);
-                waitForObjectCount(device, By.res(packageName, "session_title"), 2, 5_000);
-                List<UiObject2> sessions = device.findObjects(By.res(packageName, "session_title"));
+                openLeftDrawer(device, packageName, "afterNewSession");
+                List<UiObject2> sessions = waitForVisibleObjects(
+                    device, By.res(packageName, "session_title"), 2, 5_000);
                 sessions.get(0).click();
-                device.waitForIdle(700);
+                waitUntilNotVisible(
+                    device, By.res(packageName, "new_session_button"), 5_000);
                 SystemClock.sleep(500);
 
                 // Reopen the drawer, long-press the current session row, and cancel its menu.
-                openLeftDrawer(device, packageName);
-                waitForObjectCount(device, By.res(packageName, "session_title"), 2, 5_000);
-                List<UiObject2> currentSessions = device.findObjects(By.res(packageName, "session_title"));
+                openLeftDrawer(device, packageName, "afterSessionSwitch");
+                List<UiObject2> currentSessions = waitForVisibleObjects(
+                    device, By.res(packageName, "session_title"), 2, 5_000);
                 currentSessions.get(0).longClick();
                 BySelector cancel = By.res("android", "button2");
                 waitForVisible(device, cancel, 5_000).click();
-                waitUntilGone(device, cancel, 5_000);
+                waitUntilNotVisible(device, cancel, 5_000);
 
                 return Unit.INSTANCE;
             }
@@ -184,7 +187,7 @@ public class BaselineProfileGenerator {
                 // Cancel the edit dialog without changing ZDY.json.
                 BySelector cancel = By.res("android", "button2");
                 waitForVisible(device, cancel, 5_000).click();
-                waitUntilGone(device, cancel, 5_000);
+                waitUntilNotVisible(device, cancel, 5_000);
 
                 return Unit.INSTANCE;
             }
@@ -206,7 +209,7 @@ public class BaselineProfileGenerator {
                 launchTermux(scope, device, packageName);
 
                 // Open settings from the left drawer.
-                openLeftDrawer(device, packageName);
+                openLeftDrawer(device, packageName, "settings");
                 waitForVisible(device, By.res(packageName, "settings_button"), 5_000).click();
                 waitForVisible(device, By.text("Termux"), 5_000).click();
 
@@ -247,7 +250,7 @@ public class BaselineProfileGenerator {
 
         // On a fresh install the bootstrap progress dialog is shown before the session starts.
         // Give it a moment to appear, then wait for extraction/install to finish.
-        SystemClock.sleep(400);
+        SystemClock.sleep(800);
         if (!Boolean.TRUE.equals(device.wait(
             Until.gone(By.textContains("Installing bootstrap packages")), 180_000))) {
             throw new AssertionError("Bootstrap installation dialog did not close");
@@ -257,42 +260,65 @@ public class BaselineProfileGenerator {
         SystemClock.sleep(600);
     }
 
-    private static void openLeftDrawer(UiDevice device, String packageName) {
+    private static void openLeftDrawer(
+        UiDevice device, String packageName, String stage) {
         BySelector target = By.res(packageName, "new_session_button");
-        for (int attempt = 0; attempt < 2; attempt++) {
-            int width = device.getDisplayWidth();
-            int height = device.getDisplayHeight();
-            device.swipe(
-                width * 8 / 100,
-                height * 35 / 100,
-                width * 65 / 100,
-                height * 35 / 100,
-                25);
+        if (findVisibleNow(device, target) != null) {
+            SystemClock.sleep(150);
+            return;
+        }
+        int width = device.getDisplayWidth();
+        int height = device.getDisplayHeight();
+        int[][] gestures = new int[][]{
+            {width * 12 / 100, height * 42 / 100, width * 72 / 100, height * 42 / 100, 30},
+            {width * 16 / 100, height * 55 / 100, width * 78 / 100, height * 55 / 100, 40},
+            {width * 10 / 100, height * 34 / 100, width * 68 / 100, height * 34 / 100, 25}
+        };
+        for (int[] gesture : gestures) {
+            device.waitForIdle(150);
+            if (!device.swipe(
+                gesture[0], gesture[1], gesture[2], gesture[3], gesture[4])) {
+                continue;
+            }
             if (findVisible(device, target, 2_500) != null) {
-                SystemClock.sleep(350);
-                return;
+                SystemClock.sleep(450);
+                if (findVisibleNow(device, target) != null) {
+                    return;
+                }
             }
         }
-        throw new AssertionError("Left drawer did not open");
+        throw new AssertionError(
+            "Left drawer did not open (" + stage + ") on " + width + "x" + height);
     }
 
     private static void openRightDrawer(UiDevice device, String packageName) {
         BySelector target = By.res(packageName, "tools_reorder_button");
-        for (int attempt = 0; attempt < 2; attempt++) {
-            int width = device.getDisplayWidth();
-            int height = device.getDisplayHeight();
-            device.swipe(
-                width * 92 / 100,
-                height * 35 / 100,
-                width * 35 / 100,
-                height * 35 / 100,
-                25);
+        if (findVisibleNow(device, target) != null) {
+            SystemClock.sleep(150);
+            return;
+        }
+        int width = device.getDisplayWidth();
+        int height = device.getDisplayHeight();
+        int[][] gestures = new int[][]{
+            {width * 88 / 100, height * 42 / 100, width * 28 / 100, height * 42 / 100, 30},
+            {width * 84 / 100, height * 55 / 100, width * 22 / 100, height * 55 / 100, 40},
+            {width * 90 / 100, height * 34 / 100, width * 32 / 100, height * 34 / 100, 25}
+        };
+        for (int[] gesture : gestures) {
+            device.waitForIdle(150);
+            if (!device.swipe(
+                gesture[0], gesture[1], gesture[2], gesture[3], gesture[4])) {
+                continue;
+            }
             if (findVisible(device, target, 2_500) != null) {
-                SystemClock.sleep(350);
-                return;
+                SystemClock.sleep(450);
+                if (findVisibleNow(device, target) != null) {
+                    return;
+                }
             }
         }
-        throw new AssertionError("Right drawer did not open");
+        throw new AssertionError(
+            "Right drawer did not open on " + width + "x" + height);
     }
 
     private static UiObject2 swipeToolbarToTextInput(UiDevice device, String packageName) {
@@ -331,23 +357,30 @@ public class BaselineProfileGenerator {
         throw new AssertionError("Timed out waiting for empty text: " + selector);
     }
 
-    private static void waitForObjectCount(
+    private static List<UiObject2> waitForVisibleObjects(
         UiDevice device, BySelector selector, int minCount, long timeoutMs) {
         long deadline = SystemClock.uptimeMillis() + timeoutMs;
         while (SystemClock.uptimeMillis() < deadline) {
-            List<UiObject2> objects = device.findObjects(selector);
+            List<UiObject2> objects = findVisibleObjectsNow(device, selector);
             if (objects.size() >= minCount) {
+                return objects;
+            }
+            SystemClock.sleep(100);
+        }
+        throw new AssertionError(
+            "Timed out waiting for " + minCount + " visible objects: " + selector);
+    }
+
+    private static void waitUntilNotVisible(
+        UiDevice device, BySelector selector, long timeoutMs) {
+        long deadline = SystemClock.uptimeMillis() + timeoutMs;
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (findVisibleNow(device, selector) == null) {
                 return;
             }
             SystemClock.sleep(100);
         }
-        throw new AssertionError("Timed out waiting for " + minCount + " objects: " + selector);
-    }
-
-    private static void waitUntilGone(UiDevice device, BySelector selector, long timeoutMs) {
-        if (!Boolean.TRUE.equals(device.wait(Until.gone(selector), timeoutMs))) {
-            throw new AssertionError("Timed out waiting for selector to disappear: " + selector);
-        }
+        throw new AssertionError("Timed out waiting for selector to disappear: " + selector);
     }
 
     private static UiObject2 waitForVisible(UiDevice device, BySelector selector, long timeoutMs) {
@@ -371,17 +404,24 @@ public class BaselineProfileGenerator {
     }
 
     private static UiObject2 findVisibleNow(UiDevice device, BySelector selector) {
+        List<UiObject2> objects = findVisibleObjectsNow(device, selector);
+        return objects.isEmpty() ? null : objects.get(0);
+    }
+
+    private static List<UiObject2> findVisibleObjectsNow(
+        UiDevice device, BySelector selector) {
         int width = device.getDisplayWidth();
         int height = device.getDisplayHeight();
-        List<UiObject2> objects = device.findObjects(selector);
-        for (UiObject2 object : objects) {
+        List<UiObject2> visible = new ArrayList<>();
+        for (UiObject2 object : device.findObjects(selector)) {
             Rect bounds = object.getVisibleBounds();
-            if (bounds.width() > 0 && bounds.height() > 0
-                && bounds.right > 0 && bounds.bottom > 0
-                && bounds.left < width && bounds.top < height) {
-                return object;
+            // Closed drawers can leave a thin clipped sliver on screen; ignore tiny remnants.
+            if (bounds.width() >= 16 && bounds.height() >= 16
+                && bounds.centerX() > 0 && bounds.centerX() < width
+                && bounds.centerY() > 0 && bounds.centerY() < height) {
+                visible.add(object);
             }
         }
-        return null;
+        return visible;
     }
 }
