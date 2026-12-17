@@ -134,7 +134,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     }
 
     /**
-     * Should be called when mActivity.reloadProperties() is called
+     * Should be called when mActivity reloads properties from disk
      */
     public void onReloadProperties() {
         setSessionShortcuts();

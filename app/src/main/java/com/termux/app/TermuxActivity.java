@@ -75,6 +75,7 @@ import com.termux.terminal.TerminalSessionClient;
 import com.termux.view.TerminalView;
 import com.termux.view.TerminalViewClient;
 
+import java.io.File;
 import java.util.List;
 
 import androidx.annotation.NonNull;
@@ -146,10 +147,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     /** Completion time of the last check, keyed by {@link #toggleCheckKey(ToolItem)}. */
     private final java.util.Map<String, Long> mToggleCheckLastDone = new java.util.HashMap<>();
 
-    /** Shared executor for toggle checks: at most two shell forks at a time, and no
-     *  thread stack churn per check. Shut down in {@link #onDestroy()}. */
+    /** Shared executor for toggle checks: at most four shell forks at a time (5 checks
+     *  finish in two waves), and no thread stack churn per check. Shut down in
+     *  {@link #onDestroy()}. */
     private final java.util.concurrent.ExecutorService mToggleCheckExecutor =
-        java.util.concurrent.Executors.newFixedThreadPool(2, r -> new Thread(r, "toggle-check"));
+        java.util.concurrent.Executors.newFixedThreadPool(4, r -> new Thread(r, "toggle-check"));
 
     /** Predictive back callback (Android 13+). */
     private androidx.activity.OnBackPressedCallback mBackCallback;
@@ -261,7 +263,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         // Load Termux app SharedProperties from disk
         mProperties = TermuxAppSharedProperties.getProperties();
-        reloadProperties();
+        reloadPropertiesIfChanged();
 
         setActivityTheme();
 
@@ -311,7 +313,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         setToggleKeyboardView();
 
-        setQuickToolsDrawerView();
+        setQuickToolsDrawerListener();
 
         setDrawerEdgeTouchRestriction();
 
@@ -523,11 +525,30 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
 
 
-    private void reloadProperties() {
+    /** Combined mtime+length stamp of both possible termux.properties paths. */
+    private long mLastPropertiesFileStamp = Long.MIN_VALUE;
+
+    private static long propertiesFileStamp() {
+        long stamp = 17L;
+        for (String path : TermuxConstants.TERMUX_PROPERTIES_FILE_PATHS_LIST) {
+            File file = new File(path);
+            long fileStamp = file.exists() ? (file.lastModified() * 31L + file.length()) : -1L;
+            stamp = stamp * 31L + fileStamp;
+        }
+        return stamp;
+    }
+
+    /** Reload properties from disk only if a properties file changed; returns whether it reloaded. */
+    private boolean reloadPropertiesIfChanged() {
+        long stamp = propertiesFileStamp();
+        if (stamp == mLastPropertiesFileStamp) return false;
+
         mProperties.loadTermuxPropertiesFromDisk();
+        mLastPropertiesFileStamp = stamp;
 
         if (mTermuxTerminalViewClient != null)
             mTermuxTerminalViewClient.onReloadProperties();
+        return true;
     }
 
 
@@ -674,7 +695,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         });
     }
 
-    /** Set up the right-side quick tools drawer (icon grid, add/edit/delete, run command). */
+    /** Set up the right-side quick tools drawer (icon grid, add/edit/delete, run command).
+     *  Called lazily from the drawer listener on the first right-drawer open/slide so cold
+     *  start does not parse ZDY.json or build the RecyclerView/adapter/ItemTouchHelper. */
     private void setQuickToolsDrawerView() {
         RecyclerView toolsRecyclerView = findViewById(R.id.tools_recycler_view);
         toolsRecyclerView.setLayoutManager(new GridLayoutManager(this, 4));
@@ -802,15 +825,24 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         findViewById(R.id.tools_reorder_button).setOnClickListener(v -> toggleToolsManageMode());
         findViewById(R.id.add_tool_button).setOnClickListener(v -> showToolEditDialog(null));
+    }
 
-        // Reload tools when the right drawer opens: the list is otherwise only loaded
-        // in onCreate, so external edits to ZDY.json would be clobbered by the next
-        // in-app save (drag/edit). Also refreshes toggle badges on every open.
+    /** Register the right-drawer listener early (cheap), but initialize the quick tools
+     *  grid only when the drawer is first opened. onDrawerSlide runs before onDrawerOpened
+     *  so the grid is populated while the drawer slides in, not after the animation ends. */
+    private void setQuickToolsDrawerListener() {
         getDrawer().addDrawerListener(new androidx.drawerlayout.widget.DrawerLayout.SimpleDrawerListener() {
+            @Override
+            public void onDrawerSlide(View drawerView, float slideOffset) {
+                if (drawerView.getId() == R.id.right_drawer && slideOffset > 0f && mToolsAdapter == null)
+                    setQuickToolsDrawerView();
+            }
+
             @Override
             public void onDrawerOpened(View drawerView) {
                 if (drawerView.getId() != R.id.right_drawer) return;
-                if (mToolsManageMode || mToolsAdapter == null) return;
+                if (mToolsAdapter == null) setQuickToolsDrawerView();
+                if (mToolsManageMode) return;
                 List<ToolItem> fresh = ToolStore.load(TermuxActivity.this);
                 List<ToolItem> current = mToolsAdapter.getTools();
 
@@ -872,11 +904,6 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     /** How long after tapping a toggle an "off" result is shown as unknown instead of
      *  failed, covering services that need several seconds to finish starting. */
     private static final long TOGGLE_START_GRACE_MS = 10000;
-
-    /** Hard cap for a single toggle check. The check itself runs under
-     *  `timeout -k 1 2`, so it normally ends after ~2s; this is only the backstop for
-     *  the case where `timeout` itself is broken and the command would run forever. */
-    private static final long TOGGLE_CHECK_TIMEOUT_MS = 4000;
 
     /** Re-check one toggle tool's state (runs checkCommand off the UI thread). */
     private void refreshToggleState(ToolItem tool) {
@@ -1031,33 +1058,19 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             pb.environment().put("HOME", TermuxConstants.TERMUX_HOME_DIR_PATH);
             pb.environment().put("PREFIX", TermuxConstants.TERMUX_PREFIX_DIR_PATH);
             Process p = pb.start();
-            // Process.waitFor(long, TimeUnit) was added in API 26 (same batch as
-            // destroyForcibly()/isAlive()) and core library desugaring does not cover
-            // java.lang.Process, so on API 24/25 it would throw NoSuchMethodError.
-            // That is an Error, not an Exception, and an uncaught Error in a thread
-            // takes the whole app process down. Poll exitValue() instead - it is API 1.
-            // The wait is slightly longer than the tool's own limit so it wins the race
-            // and we simply read its exit code instead of having to kill anything.
-            long deadline = System.currentTimeMillis() + TOGGLE_CHECK_TIMEOUT_MS;
+            // The no-arg waitFor() is API 1 (Process.waitFor(long, TimeUnit) is API 26
+            // and core library desugaring does not cover java.lang.Process). The
+            // `timeout -k 1 2` wrapper already bounds the check to ~3s, and shutdownNow()
+            // interrupts this executor thread on activity destroy. Blocking here avoids
+            // the old 50ms exitValue() polling loop, which added a full poll tick to
+            // nearly every 25-45ms check.
             int exit;
-            while (true) {
-                try {
-                    exit = p.exitValue();
-                    break;
-                } catch (IllegalThreadStateException stillRunning) {
-                    // The check has not finished yet; fall through to the timeout check.
-                }
-                if (System.currentTimeMillis() >= deadline) {
-                    p.destroy();
-                    return null;
-                }
-                try {
-                    Thread.sleep(50);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    p.destroy();
-                    return null;
-                }
+            try {
+                exit = p.waitFor();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                p.destroy();
+                return null;
             }
             // 124 = timed out. 125+ = timeout itself failed (missing binary, not
             // executable); that is "unknown", not "off", so don't paint the badge red.
@@ -1909,22 +1922,30 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     private void reloadActivityStyling(boolean recreateActivity) {
+        boolean propertiesChanged = false;
         if (mProperties != null) {
-            reloadProperties();
+            propertiesChanged = reloadPropertiesIfChanged();
 
-            if (mExtraKeysView != null) {
-                mExtraKeysView.setButtonTextAllCaps(mProperties.shouldExtraKeysTextBeAllCaps());
-                mExtraKeysView.reload(mTermuxTerminalExtraKeys.getExtraKeysInfo(), mTerminalToolbarDefaultHeight);
+            if (propertiesChanged) {
+                if (mExtraKeysView != null) {
+                    mExtraKeysView.setButtonTextAllCaps(mProperties.shouldExtraKeysTextBeAllCaps());
+                    mExtraKeysView.reload(mTermuxTerminalExtraKeys.getExtraKeysInfo(), mTerminalToolbarDefaultHeight);
+                }
+
+                // Update NightMode.APP_NIGHT_MODE
+                TermuxThemeUtils.setAppNightMode(mProperties.getNightMode());
             }
-
-            // Update NightMode.APP_NIGHT_MODE
-            TermuxThemeUtils.setAppNightMode(mProperties.getNightMode());
         }
 
-        setMargins();
-        setTerminalToolbarHeight();
+        // These only depend on the properties file, so a new session (which triggers this
+        // reload) should not rebuild the extra-keys buttons, request a layout pass or spawn
+        // the component-state thread unless the file actually changed.
+        if (propertiesChanged) {
+            setMargins();
+            setTerminalToolbarHeight();
 
-        FileReceiverActivity.updateFileReceiverActivityComponentsState(this);
+            FileReceiverActivity.updateFileReceiverActivityComponentsState(this);
+        }
 
         if (mTermuxTerminalSessionActivityClient != null)
             mTermuxTerminalSessionActivityClient.onReloadActivityStyling();

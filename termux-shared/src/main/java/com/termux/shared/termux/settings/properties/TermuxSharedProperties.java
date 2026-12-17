@@ -714,6 +714,8 @@ public abstract class TermuxSharedProperties {
 
 
     public void dumpPropertiesToLog() {
+        if (Logger.getLogLevel() < Logger.LOG_LEVEL_VERBOSE) return;
+
         Properties properties = getProperties(true);
         StringBuilder propertiesDump = new StringBuilder();
 
@@ -730,6 +732,8 @@ public abstract class TermuxSharedProperties {
     }
 
     public void dumpInternalPropertiesToLog() {
+        if (Logger.getLogLevel() < Logger.LOG_LEVEL_VERBOSE) return;
+
         HashMap<String, Object> internalProperties = (HashMap<String, Object>) getInternalProperties();
         StringBuilder internalPropertiesDump = new StringBuilder();
 

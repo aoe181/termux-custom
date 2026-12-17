@@ -80,13 +80,21 @@ public class TermuxShellEnvironment extends AndroidShellEnvironment {
             environment.putAll(termuxApiAppEnvironment);
          */
 
-        ApplicationInfo applicationInfo = PackageUtils.getApplicationInfoForPackage(currentPackageContext, TermuxConstants.TERMUX_PACKAGE_NAME);
-        if (applicationInfo != null && !applicationInfo.enabled) {
-            applicationInfo = null;
-        }
+        // TermuxAppShellEnvironment.getEnvironment() above already caches the app data dir for
+        // the Termux app process. Reuse it instead of doing a PackageManager IPC on every
+        // session/command creation; fall back to querying PackageManager when unavailable.
+        String termuxAppDataDir = environment.get(TermuxAppShellEnvironment.ENV_TERMUX_APP__DATA_DIR);
+        if (termuxAppDataDir != null) {
+            environment.put("TERMUX__APPS_DIR", termuxAppDataDir + "/termux/apps");
+        } else {
+            ApplicationInfo applicationInfo = PackageUtils.getApplicationInfoForPackage(currentPackageContext, TermuxConstants.TERMUX_PACKAGE_NAME);
+            if (applicationInfo != null && !applicationInfo.enabled) {
+                applicationInfo = null;
+            }
 
-        if (applicationInfo != null) {
-            environment.put("TERMUX__APPS_DIR", applicationInfo.dataDir + "/termux/apps");
+            if (applicationInfo != null) {
+                environment.put("TERMUX__APPS_DIR", applicationInfo.dataDir + "/termux/apps");
+            }
         }
         environment.put("TERMUX__ROOTFS_DIR", TermuxConstants.TERMUX_FILES_DIR_PATH);
         environment.put(ENV_HOME, TermuxConstants.TERMUX_HOME_DIR_PATH);

@@ -48,6 +48,13 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
     private int mBellSoundId;
 
+    /** Last applied colors/font file stamps (mtime+size). Styling is reloaded whenever a
+     *  new terminal session is created, but unchanged files must not rebuild
+     *  TerminalRenderer: its constructor does 127 measureText calls and wipes the
+     *  non-ASCII width cache, so rebuilding it on every new session slows first draws. */
+    private long mLastColorsFileStamp = Long.MIN_VALUE;
+    private long mLastFontFileStamp = Long.MIN_VALUE;
+
     private static final String LOG_TAG = "TermuxTerminalSessionActivityClient";
 
     public TermuxTerminalSessionActivityClient(TermuxActivity activity) {
@@ -503,27 +510,39 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     }
 
 
+    private static long fileStamp(File file) {
+        return file.exists() ? (file.lastModified() * 31L + file.length()) : -1L;
+    }
+
     public void checkForFontAndColors() {
         try {
             File colorsFile = TermuxConstants.TERMUX_COLOR_PROPERTIES_FILE;
             File fontFile = TermuxConstants.TERMUX_FONT_FILE;
 
-            final Properties props = new Properties();
-            if (colorsFile.isFile()) {
-                try (InputStream in = new FileInputStream(colorsFile)) {
-                    props.load(in);
+            long colorsStamp = fileStamp(colorsFile);
+            if (colorsStamp != mLastColorsFileStamp) {
+                final Properties props = new Properties();
+                if (colorsFile.isFile()) {
+                    try (InputStream in = new FileInputStream(colorsFile)) {
+                        props.load(in);
+                    }
                 }
-            }
 
-            TerminalColors.COLOR_SCHEME.updateWith(props);
-            TerminalSession session = mActivity.getCurrentSession();
-            if (session != null && session.getEmulator() != null) {
-                session.getEmulator().mColors.reset();
+                TerminalColors.COLOR_SCHEME.updateWith(props);
+                TerminalSession session = mActivity.getCurrentSession();
+                if (session != null && session.getEmulator() != null) {
+                    session.getEmulator().mColors.reset();
+                }
+                mLastColorsFileStamp = colorsStamp;
             }
             updateBackgroundColor();
 
-            final Typeface newTypeface = (fontFile.exists() && fontFile.length() > 0) ? Typeface.createFromFile(fontFile) : Typeface.MONOSPACE;
-            mActivity.getTerminalView().setTypeface(newTypeface);
+            long fontStamp = fileStamp(fontFile);
+            if (fontStamp != mLastFontFileStamp) {
+                final Typeface newTypeface = (fontFile.exists() && fontFile.length() > 0) ? Typeface.createFromFile(fontFile) : Typeface.MONOSPACE;
+                mActivity.getTerminalView().setTypeface(newTypeface);
+                mLastFontFileStamp = fontStamp;
+            }
         } catch (Exception e) {
             Logger.logStackTraceWithMessage(LOG_TAG, "Error in checkForFontAndColors()", e);
         }

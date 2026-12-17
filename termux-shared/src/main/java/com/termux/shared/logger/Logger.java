@@ -69,6 +69,17 @@ public class Logger {
     public static void logExtendedMessage(int logLevel, String tag, String message) {
         if (message == null) return;
 
+        // Match logMessage()'s level filtering before splitting large messages into chunks.
+        if (logLevel == Log.ERROR || logLevel == Log.WARN || logLevel == Log.INFO) {
+            if (CURRENT_LOG_LEVEL < LOG_LEVEL_NORMAL) return;
+        } else if (logLevel == Log.DEBUG) {
+            if (CURRENT_LOG_LEVEL < LOG_LEVEL_DEBUG) return;
+        } else if (logLevel == Log.VERBOSE) {
+            if (CURRENT_LOG_LEVEL < LOG_LEVEL_VERBOSE) return;
+        } else {
+            return;
+        }
+
         int cutOffIndex;
         int nextNewlineIndex;
         String prefix = "";

@@ -26,6 +26,13 @@ public final class TerminalRenderer {
     final Typeface mTypeface;
     private final Paint mTextPaint = new Paint();
 
+    /** Last values applied to mTextPaint, so per-run Paint setters can skip no-op calls. */
+    private int mLastPaintColor;
+    private boolean mLastFakeBoldText;
+    private boolean mLastUnderlineText;
+    private float mLastTextSkewX;
+    private boolean mLastStrikeThruText;
+
     /** The width of a single mono spaced character obtained by {@link Paint#measureText(String)} on a single 'X'. */
     final float mFontWidth;
     /** The {@link Paint#getFontSpacing()}. See http://www.fampennings.nl/maarten/android/08numgrid/font.png */
@@ -56,6 +63,7 @@ public final class TerminalRenderer {
     /** Reused draw rects: flush runs once per row segment per frame. */
     private final Rect bmpRunSrcRect = new Rect();
     private final RectF bmpRunDestRect = new RectF();
+    private final Rect bmpRunCellRect = new Rect();
 
     public TerminalRenderer(int textSize, Typeface typeface) {
         mTextSize = textSize;
@@ -64,6 +72,11 @@ public final class TerminalRenderer {
         mTextPaint.setTypeface(typeface);
         mTextPaint.setAntiAlias(true);
         mTextPaint.setTextSize(textSize);
+        mLastPaintColor = mTextPaint.getColor();
+        mLastFakeBoldText = mTextPaint.isFakeBoldText();
+        mLastUnderlineText = mTextPaint.isUnderlineText();
+        mLastTextSkewX = mTextPaint.getTextSkewX();
+        mLastStrikeThruText = mTextPaint.isStrikeThruText();
 
         mFontLineSpacing = (int) Math.ceil(mTextPaint.getFontSpacing());
         mFontAscent = (int) Math.ceil(mTextPaint.ascent());
@@ -155,15 +168,14 @@ public final class TerminalRenderer {
                             bmpRunLen = 1;
                             bmpRunStartCol = column;
                             bmpRunTop = heightOffset - mFontLineSpacing;
-                            Rect runRect = mEmulator.getScreen().getSixelRect(style);
-                            if (runRect == null) {
+                            if (!mEmulator.getScreen().getSixelRect(style, bmpRunCellRect)) {
                                 // Bitmap collected between the two lookups (GC runs on the
                                 // emulator thread): drop the run, this cell stays empty.
                                 bmpRunBitmap = null;
                                 bmpRunLen = 0;
                             } else {
-                                bmpRunCellW = runRect.width();
-                                bmpRunCellH = runRect.height();
+                                bmpRunCellW = bmpRunCellRect.width();
+                                bmpRunCellH = bmpRunCellRect.height();
                             }
                         } else {
                             bmpRunLen++;
@@ -291,6 +303,33 @@ public final class TerminalRenderer {
         bmpRunBitmap = null;
     }
 
+    private void applyPaintColor(int color) {
+        if (mLastPaintColor != color) {
+            mTextPaint.setColor(color);
+            mLastPaintColor = color;
+        }
+    }
+
+    private void applyTextAttributes(boolean bold, boolean underline, boolean italic, boolean strikeThrough) {
+        if (mLastFakeBoldText != bold) {
+            mTextPaint.setFakeBoldText(bold);
+            mLastFakeBoldText = bold;
+        }
+        if (mLastUnderlineText != underline) {
+            mTextPaint.setUnderlineText(underline);
+            mLastUnderlineText = underline;
+        }
+        float skewX = italic ? -0.35f : 0.f;
+        if (mLastTextSkewX != skewX) {
+            mTextPaint.setTextSkewX(skewX);
+            mLastTextSkewX = skewX;
+        }
+        if (mLastStrikeThruText != strikeThrough) {
+            mTextPaint.setStrikeThruText(strikeThrough);
+            mLastStrikeThruText = strikeThrough;
+        }
+    }
+
     private void drawTextRun(Canvas canvas, char[] text, int[] palette, float y, int startColumn, int runWidthColumns,
                              int startCharIndex, int runWidthChars, float mes, int cursor, int cursorStyle,
                              long textStyle, boolean reverseVideo) {
@@ -336,12 +375,12 @@ public final class TerminalRenderer {
 
         if (backColor != palette[TextStyle.COLOR_INDEX_BACKGROUND]) {
             // Only draw non-default background.
-            mTextPaint.setColor(backColor);
+            applyPaintColor(backColor);
             canvas.drawRect(left, y - mFontLineSpacingAndAscent + mFontAscent, right, y, mTextPaint);
         }
 
         if (cursor != 0) {
-            mTextPaint.setColor(cursor);
+            applyPaintColor(cursor);
             float cursorHeight = mFontLineSpacingAndAscent - mFontAscent;
             if (cursorStyle == TerminalEmulator.TERMINAL_CURSOR_STYLE_UNDERLINE) cursorHeight /= 4.f;
             else if (cursorStyle == TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR) right -= (((right - left) * 3) / 4.f);
@@ -361,11 +400,8 @@ public final class TerminalRenderer {
                 foreColor = 0xFF000000 + (red << 16) + (green << 8) + blue;
             }
 
-            mTextPaint.setFakeBoldText(bold);
-            mTextPaint.setUnderlineText(underline);
-            mTextPaint.setTextSkewX(italic ? -0.35f : 0.f);
-            mTextPaint.setStrikeThruText(strikeThrough);
-            mTextPaint.setColor(foreColor);
+            applyTextAttributes(bold, underline, italic, strikeThrough);
+            applyPaintColor(foreColor);
 
             // The text alignment is the default Paint.Align.LEFT.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {

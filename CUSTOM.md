@@ -103,6 +103,19 @@
 纯渲染 400 ms/s。「输出时停顿几秒」的成因是一次性输出几 MB 把主线程队列填满，
 属于处理该数据量的固有成本；唯一可动的是降低重绘频率，但会牺牲实时性。
 
+### 运行路径优化（2026-12-18）
+| 改动 | 说明 |
+|---|---|
+| 右侧抽屉懒加载 | `onCreate` 只注册 DrawerLayout listener；首次右抽屉 `onDrawerSlide`/`onDrawerOpened` 才 `ToolStore.load()`、创建 RecyclerView/adapter/ItemTouchHelper 与按钮监听，冷启动不再预解析 ZDY.json |
+| 字体/颜色跳过无效重建 | `checkForFontAndColors()` 按 `colors.properties`/`font.ttf` 的 mtime+size 跳过未变化的加载与 `setTypeface()`；新建会话触发的 `ACTION_RELOAD_STYLE` 不再重建 `TerminalRenderer`（构造时 127 次 `measureText` 并清空非 ASCII 宽度缓存） |
+| 开关检查去轮询 | `runToggleCheck()` 改用无参 `Process.waitFor()`（**API 1**；带超时的 `waitFor(long, TimeUnit)` 才是 API 26）替代 `exitValue()` + 50ms sleep；超时仍由 `timeout -k 1 2` 保证，线程中断时 destroy。单个检查不再多等一个 50ms 轮询周期；检查线程池 2 → 4，5 个徽标由 3 波降为 2 波（实测单检查约 25–47ms，串行约 150–173ms，2 线程约 ~95ms） |
+| opencode.sh 纯 bash 解析（仓库外） | `__oc_service_reg` 用 `-nt` 遍历替代 `ls -t \| head`，`__oc_read_reg` 用 `=~` 替代 `jq`；`__oc_clean_stale_service_reg` 实测 41.7ms → 8.1ms（含 source） |
+| termux.properties stamp 缓存 | `reloadPropertiesIfChanged()` 按主/副 properties 文件的 mtime+size 判断变化；新建会话触发的 `ACTION_RELOAD_STYLE` 在文件未变时跳过：重新解析属性与两份属性日志字符串、`ExtraKeysView.reload()` 重建 15 个 MaterialButton、`setMargins()`/`setTerminalToolbarHeight()` 的 requestLayout，以及 `FileReceiverActivity` 每次新建的组件状态线程；文件变化时仍按原逻辑完整重载 |
+| 日志字符串守卫 | `TermuxSession`/`AppShell` 的 `ExecutionCommand.toString()`/环境变量 `Joiner` 日志、`TermuxService.onStartCommand()` 的 Intent 日志改为仅在对应日志级别启用时构造；`Logger.logExtendedMessage()` 在分片前按级别早退；`dumpPropertiesToLog()`/`dumpInternalPropertiesToLog()` 在 NORMAL 级别不再拼大字符串 |
+| 环境 APPS_DIR 复用 | `TermuxShellEnvironment.getEnvironment()` 优先复用 `TermuxAppShellEnvironment` 已缓存的 `TERMUX_APP__DATA_DIR` 拼出 `TERMUX__APPS_DIR`，缺失时才回退 PackageManager 查询，新会话/后台命令少一次 binder IPC |
+| 会话读缓冲 4KB → 64KB | `TermSessionInputReader` 读缓冲对齐 64KB ByteQueue 与主线程接收缓冲，批量输出时减少 pty `read()` 与 `MSG_NEW_INPUT` 次数（交互输入仍立即返回，不增加延迟） |
+| 通知/渲染器热路径 | 前台通知的 3 个 PendingIntent 改为惰性缓存复用；`TerminalRenderer` 记录上次 Paint 颜色/粗体/下划线/斜体/删除线并跳过重复 setter；Sixel `getSixelRect()` 新增复用 Rect 重载，避免每个 bitmap run 分配 Rect |
+
 ### 构建/工程
 | 改动 | 说明 |
 |---|---|
@@ -150,7 +163,7 @@
 | 角标不再卡灰 | 检查结果写进**当前显示的实例**（`findLiveTool(id)`）；原逻辑写进 lambda 捕获的旧实例，而开抽屉会重载列表换掉实例 → 角标永远灰 |
 | 宽限期迁移修正 | 宽限期与 `state` **解耦**分别记录；原判断 `state != null` 恰好排除了唯一需要迁移宽限期的工具（刚点的开关 state 就是 null） |
 | 新建工具无删除键 | 新建对话框的"删除"按钮隐藏（原为可见的死按钮） |
-| **API 24 崩溃修复** | `Process.waitFor(long, TimeUnit)` 是 **API 26**（与 `destroyForcibly()`/`isAlive()` 同批），minSdk 24 上抛 `NoSuchMethodError`（`Error`，`catch(Exception)` 抓不到）→ 检查线程未捕获异常 → **Android 杀进程，App 闪退**。改用 `exitValue()` 轮询（API 1），并把 `catch` 改为 `catch (Throwable)` 让任何链接错误降级为"状态未知" |
+| **API 24 崩溃修复** | `Process.waitFor(long, TimeUnit)` 是 **API 26**（与 `destroyForcibly()`/`isAlive()` 同批），minSdk 24 上抛 `NoSuchMethodError`（`Error`，`catch(Exception)` 抓不到）→ 检查线程未捕获异常 → **Android 杀进程，App 闪退**。先把 `catch` 改为 `catch (Throwable)` 让任何链接错误降级为"状态未知"；后用无参 `Process.waitFor()`（API 1，不是带超时的 API 26 重载）替代 `exitValue()` 轮询（2026-12-18） |
 | 语义损坏也备份 | `listFromJson` 在"数组非空但一条都没解析出来"时返回 null → 走 `.corrupt` 备份路径；原行为返回空列表 → 抽屉空白 → 下次 save 把用户原文件覆盖成 `[]`，**无任何备份** |
 | 改检查命令后重新检查 | 编辑开关工具的 checkCommand 时清掉在途检查槽位，否则旧命令的结果被丢弃、新命令又不检查 → 角标灰到下次开抽屉 |
 | 销毁后不碰视图 | 检查结果用 `mMainHandler.post` 而非 `Activity.runOnUiThread`（后者走私有 handler，`onDestroy` 清不掉） |

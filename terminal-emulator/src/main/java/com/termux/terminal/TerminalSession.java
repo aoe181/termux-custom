@@ -134,7 +134,9 @@ public final class TerminalSession extends TerminalOutput {
             @Override
             public void run() {
                 try (InputStream termIn = new FileInputStream(terminalFileDescriptorWrapped)) {
-                    final byte[] buffer = new byte[4096];
+                    // The queue and main-thread receive buffer are both 64KB, so read large
+                    // chunks to cut pty read() calls and handler messages during bulk output.
+                    final byte[] buffer = new byte[64 * 1024];
                     while (true) {
                         int read = termIn.read(buffer);
                         if (read == -1) return;

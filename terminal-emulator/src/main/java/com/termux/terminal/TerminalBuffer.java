@@ -605,18 +605,25 @@ public final class TerminalBuffer {
 
 
     public synchronized Rect getSixelRect(long style) {
+        Rect rect = new Rect();
+        return getSixelRect(style, rect) ? rect : null;
+    }
+
+    /** Fill {@code outRect} with the cell rect for a bitmap style; returns false if missing. */
+    public synchronized boolean getSixelRect(long style, Rect outRect) {
         TerminalBitmap terminalBitmap = getTerminalBitmap(style);
         if (terminalBitmap == null) {
-            return null;
+            return false;
         }
 
         int x = TextStyle.getTerminalBitmapX(style);
         int y = TextStyle.getTerminalBitmapY(style);
-        return new Rect(
+        outRect.set(
             x * terminalBitmap.mCellWidth,
             y * terminalBitmap.mCellHeight,
             (x + 1) * terminalBitmap.mCellWidth,
             (y + 1) * terminalBitmap.mCellHeight);
+        return true;
     }
 
 

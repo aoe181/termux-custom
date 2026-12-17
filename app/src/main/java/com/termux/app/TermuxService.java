@@ -102,6 +102,12 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     private PowerManager.WakeLock mWakeLock;
     private WifiManager.WifiLock mWifiLock;
 
+    /** Cached notification PendingIntents, created lazily once per service instance. */
+    private PendingIntent mNotificationContentIntent;
+    private PendingIntent mNotificationExitIntent;
+    private PendingIntent mNotificationWakeLockIntent;
+    private PendingIntent mNotificationWakeUnlockIntent;
+
     /** If the user has executed the {@link TERMUX_SERVICE#ACTION_STOP_SERVICE} intent. */
     boolean mWantsToStop = false;
 
@@ -132,7 +138,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
         String action = null;
         if (intent != null) {
-            Logger.logVerboseExtended(LOG_TAG, "Intent Received:\n" + IntentUtils.getIntentString(intent));
+            if (Logger.getLogLevel() >= Logger.LOG_LEVEL_VERBOSE)
+                Logger.logVerboseExtended(LOG_TAG, "Intent Received:\n" + IntentUtils.getIntentString(intent));
             action = intent.getAction();
         }
 
@@ -798,12 +805,37 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
 
 
+    private PendingIntent getNotificationContentIntent() {
+        if (mNotificationContentIntent == null)
+            mNotificationContentIntent = PendingIntent.getActivity(this, 0, TermuxActivity.newInstance(this), 0);
+        return mNotificationContentIntent;
+    }
+
+    private PendingIntent getNotificationExitIntent() {
+        if (mNotificationExitIntent == null) {
+            Intent exitIntent = new Intent(this, TermuxService.class).setAction(TERMUX_SERVICE.ACTION_STOP_SERVICE);
+            mNotificationExitIntent = PendingIntent.getService(this, 0, exitIntent, 0);
+        }
+        return mNotificationExitIntent;
+    }
+
+    private PendingIntent getNotificationWakeLockIntent(boolean wakeLockHeld) {
+        PendingIntent cached = wakeLockHeld ? mNotificationWakeUnlockIntent : mNotificationWakeLockIntent;
+        if (cached == null) {
+            String action = wakeLockHeld ? TERMUX_SERVICE.ACTION_WAKE_UNLOCK : TERMUX_SERVICE.ACTION_WAKE_LOCK;
+            Intent intent = new Intent(this, TermuxService.class).setAction(action);
+            cached = PendingIntent.getService(this, 0, intent, 0);
+            if (wakeLockHeld) mNotificationWakeUnlockIntent = cached;
+            else mNotificationWakeLockIntent = cached;
+        }
+        return cached;
+    }
+
     private Notification buildNotification() {
         Resources res = getResources();
 
         // Set pending intent to be launched when notification is clicked
-        Intent notificationIntent = TermuxActivity.newInstance(this);
-        PendingIntent contentIntent = PendingIntent.getActivity(this, 0, notificationIntent, 0);
+        PendingIntent contentIntent = getNotificationContentIntent();
 
 
         // Set notification text
@@ -845,16 +877,13 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
 
         // Set Exit button action
-        Intent exitIntent = new Intent(this, TermuxService.class).setAction(TERMUX_SERVICE.ACTION_STOP_SERVICE);
-        builder.addAction(android.R.drawable.ic_delete, res.getString(R.string.notification_action_exit), PendingIntent.getService(this, 0, exitIntent, 0));
+        builder.addAction(android.R.drawable.ic_delete, res.getString(R.string.notification_action_exit), getNotificationExitIntent());
 
 
         // Set Wakelock button actions
-        String newWakeAction = wakeLockHeld ? TERMUX_SERVICE.ACTION_WAKE_UNLOCK : TERMUX_SERVICE.ACTION_WAKE_LOCK;
-        Intent toggleWakeLockIntent = new Intent(this, TermuxService.class).setAction(newWakeAction);
         String actionTitle = res.getString(wakeLockHeld ? R.string.notification_action_wake_unlock : R.string.notification_action_wake_lock);
         int actionIcon = wakeLockHeld ? android.R.drawable.ic_lock_idle_lock : android.R.drawable.ic_lock_lock;
-        builder.addAction(actionIcon, actionTitle, PendingIntent.getService(this, 0, toggleWakeLockIntent, 0));
+        builder.addAction(actionIcon, actionTitle, getNotificationWakeLockIntent(wakeLockHeld));
 
 
         return builder.build();
