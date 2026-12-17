@@ -95,10 +95,11 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
      * Should be called when mActivity.onResume() is called
      */
     public void onResume() {
-        // Just initialize the mBellSoundPool and load the sound, otherwise bell might not run
-        // the first time bell key is pressed and play() is called, since sound may not be loaded
-        // quickly enough before the call to play(). https://stackoverflow.com/questions/35435625
-        loadBellSoundPool();
+        // Only preload the bell sound pool when beep behaviour is enabled (default is vibrate).
+        // Initialize and load the sound early so the first bell can play immediately.
+        // https://stackoverflow.com/questions/35435625
+        if (mActivity.getProperties().getBellBehaviour() == TermuxPropertyConstants.IVALUE_BELL_BEHAVIOUR_BEEP)
+            loadBellSoundPool();
     }
 
     /**
@@ -166,7 +167,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         TermuxSession termuxSession = service.getTermuxSession(index);
         if (termuxSession != null) {
             isPluginExecutionCommandWithPendingResult = termuxSession.getExecutionCommand().isPluginExecutionCommandWithPendingResult();
-            if (isPluginExecutionCommandWithPendingResult)
+            if (isPluginExecutionCommandWithPendingResult && Logger.getLogLevel() >= Logger.LOG_LEVEL_VERBOSE)
                 Logger.logVerbose(LOG_TAG, "The \"" + finishedSession.mSessionName + "\" session will be force finished automatically since result in pending.");
         }
 

@@ -70,7 +70,8 @@ public class FileReceiverActivity extends AppCompatActivity {
         final String type = intent.getType();
         final String scheme = intent.getScheme();
 
-        Logger.logVerbose(LOG_TAG, "Intent Received:\n" + IntentUtils.getIntentString(intent));
+        if (Logger.getLogLevel() >= Logger.LOG_LEVEL_VERBOSE)
+            Logger.logVerbose(LOG_TAG, "Intent Received:\n" + IntentUtils.getIntentString(intent));
 
         final String sharedTitle = IntentUtils.getStringExtraIfSet(intent, Intent.EXTRA_TITLE, null);
 
@@ -103,7 +104,8 @@ public class FileReceiverActivity extends AppCompatActivity {
             if (UriScheme.SCHEME_CONTENT.equals(scheme)) {
                 handleContentUri(dataUri, sharedTitle);
             } else if (UriScheme.SCHEME_FILE.equals(scheme)) {
-                Logger.logVerbose(LOG_TAG, "uri: \"" + dataUri + "\", path: \"" + dataUri.getPath() + "\", fragment: \"" + dataUri.getFragment() + "\"");
+                if (Logger.getLogLevel() >= Logger.LOG_LEVEL_VERBOSE)
+                    Logger.logVerbose(LOG_TAG, "uri: \"" + dataUri + "\", path: \"" + dataUri.getPath() + "\", fragment: \"" + dataUri.getFragment() + "\"");
 
                 // Get full path including fragment (anything after last "#")
                 String path = UriUtils.getUriFilePathWithFragment(dataUri);
@@ -136,7 +138,8 @@ public class FileReceiverActivity extends AppCompatActivity {
 
     void handleContentUri(@NonNull final Uri uri, String subjectFromIntent) {
         try {
-            Logger.logVerbose(LOG_TAG, "uri: \"" + uri + "\", path: \"" + uri.getPath() + "\", fragment: \"" + uri.getFragment() + "\"");
+            if (Logger.getLogLevel() >= Logger.LOG_LEVEL_VERBOSE)
+                Logger.logVerbose(LOG_TAG, "uri: \"" + uri + "\", path: \"" + uri.getPath() + "\", fragment: \"" + uri.getFragment() + "\"");
 
             String attachmentFileName = null;
 
@@ -249,6 +252,11 @@ public class FileReceiverActivity extends AppCompatActivity {
         finish();
     }
 
+    private static final Object FILE_RECEIVER_COMPONENTS_STATE_LOCK = new Object();
+    /** Bit 0 = file share receiver enabled, bit 1 = file view receiver enabled; -1 = unknown. */
+    private static int sAppliedFileReceiverComponentsState = -1;
+    private static int sPendingFileReceiverComponentsState = -1;
+
     /**
      * Update {@link TERMUX_APP#FILE_SHARE_RECEIVER_ACTIVITY_CLASS_NAME} component state depending on
      * {@link TermuxPropertyConstants#KEY_DISABLE_FILE_SHARE_RECEIVER} value and
@@ -256,30 +264,54 @@ public class FileReceiverActivity extends AppCompatActivity {
      * {@link TermuxPropertyConstants#KEY_DISABLE_FILE_VIEW_RECEIVER} value.
      */
     public static void updateFileReceiverActivityComponentsState(@NonNull Context context) {
+        TermuxAppSharedProperties properties = TermuxAppSharedProperties.getProperties();
+        if (properties == null) return;
+
+        final boolean fileShareReceiverState = !properties.isFileShareReceiverDisabled();
+        final boolean fileViewReceiverState = !properties.isFileViewReceiverDisabled();
+        final int newState = (fileShareReceiverState ? 1 : 0) | (fileViewReceiverState ? 2 : 0);
+
+        // Skip launching a thread and binder checks if the desired state is already applied or
+        // currently being applied in this process. Failed updates are not cached and will retry.
+        synchronized (FILE_RECEIVER_COMPONENTS_STATE_LOCK) {
+            if (newState == sAppliedFileReceiverComponentsState || newState == sPendingFileReceiverComponentsState)
+                return;
+            sPendingFileReceiverComponentsState = newState;
+        }
+
+        final Context appContext = context.getApplicationContext();
         new Thread() {
             @Override
             public void run() {
-                TermuxAppSharedProperties properties = TermuxAppSharedProperties.getProperties();
-
                 String errmsg;
-                boolean state;
+                boolean success = true;
 
-                state = !properties.isFileShareReceiverDisabled();
-                Logger.logVerbose(LOG_TAG, "Setting " + TERMUX_APP.FILE_SHARE_RECEIVER_ACTIVITY_CLASS_NAME + " component state to " + state);
-                errmsg = PackageUtils.setComponentState(context,TermuxConstants.TERMUX_PACKAGE_NAME,
+                if (Logger.getLogLevel() >= Logger.LOG_LEVEL_VERBOSE)
+                    Logger.logVerbose(LOG_TAG, "Setting " + TERMUX_APP.FILE_SHARE_RECEIVER_ACTIVITY_CLASS_NAME + " component state to " + fileShareReceiverState);
+                errmsg = PackageUtils.setComponentState(appContext, TermuxConstants.TERMUX_PACKAGE_NAME,
                     TERMUX_APP.FILE_SHARE_RECEIVER_ACTIVITY_CLASS_NAME,
-                    state, null, false, false);
-                if (errmsg != null)
+                    fileShareReceiverState, null, false, false);
+                if (errmsg != null) {
                     Logger.logError(LOG_TAG, errmsg);
+                    success = false;
+                }
 
-                state = !properties.isFileViewReceiverDisabled();
-                Logger.logVerbose(LOG_TAG, "Setting " + TERMUX_APP.FILE_VIEW_RECEIVER_ACTIVITY_CLASS_NAME + " component state to " + state);
-                errmsg = PackageUtils.setComponentState(context,TermuxConstants.TERMUX_PACKAGE_NAME,
+                if (Logger.getLogLevel() >= Logger.LOG_LEVEL_VERBOSE)
+                    Logger.logVerbose(LOG_TAG, "Setting " + TERMUX_APP.FILE_VIEW_RECEIVER_ACTIVITY_CLASS_NAME + " component state to " + fileViewReceiverState);
+                errmsg = PackageUtils.setComponentState(appContext, TermuxConstants.TERMUX_PACKAGE_NAME,
                     TERMUX_APP.FILE_VIEW_RECEIVER_ACTIVITY_CLASS_NAME,
-                    state, null, false, false);
-                if (errmsg != null)
+                    fileViewReceiverState, null, false, false);
+                if (errmsg != null) {
                     Logger.logError(LOG_TAG, errmsg);
+                    success = false;
+                }
 
+                synchronized (FILE_RECEIVER_COMPONENTS_STATE_LOCK) {
+                    if (success)
+                        sAppliedFileReceiverComponentsState = newState;
+                    if (sPendingFileReceiverComponentsState == newState)
+                        sPendingFileReceiverComponentsState = -1;
+                }
             }
         }.start();
     }

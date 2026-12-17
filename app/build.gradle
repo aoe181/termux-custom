@@ -131,6 +131,10 @@ android {
         }
 
         debug {
+            debuggable true
+            minifyEnabled true
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro', 'proguard-debug-rules.pro'
             signingConfig signingConfigs.custom
         }
     }

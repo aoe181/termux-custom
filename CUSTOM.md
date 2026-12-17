@@ -133,6 +133,15 @@
 | 光标闪烁跳过无效重绘 | 光标被 DECSET 隐藏或滚动到视口外时，切换闪烁状态不会改变画面，`TerminalCursorBlinkerRunnable` 不再调用 `invalidate()`（闪烁默认仍为关闭） |
 | ZDY 开关检查去外部进程 | `oc-AI` 的 `checkCommand` 改为纯 bash 遍历取最新 `service-*.json` + `=~` 提取 pid，去掉 `ls`/`head`/`jq` 子进程（仓库外 `~/.termux/ZDY.json`） |
 
+### Debug 性能优化（2026-12-18）
+| 改动 | 说明 |
+|---|---|
+| Debug 开启 R8 | `app/build.gradle` 的 debug buildType 增加 `debuggable true`、`minifyEnabled true`、`shrinkResources false`，复用默认规则 + `proguard-rules.pro`，并新增 `app/proguard-debug-rules.pro` 明确 `-dontobfuscate` 与 `-keepattributes SourceFile,LineNumberTable`，保留可调试性、不混淆且崩溃栈仍带源码行号；release 配置不变，debug 仍不打包 Baseline Profile 资源 |
+| 铃声 SoundPool 按需预加载 | `TermuxTerminalSessionActivityClient.onResume()` 仅在 `bell-character=beep` 时调用 `loadBellSoundPool()`；默认 `vibrate` 不再每次 `onResume()` 都创建 `SoundPool` 并加载 `bell.ogg`。`onBell()` 的 BEEP 分支仍按需加载 |
+| ReportInfo 清理每进程一次 | `TermuxActivity.onCreate()` 的 14 天缓存清理用进程内标记守卫，Activity 重建不再重复新建清理线程 |
+| FileReceiver 组件状态去重 | `updateFileReceiverActivityComponentsState()` 以进程内状态缓存跳过未变化的更新，不再每次 Activity 创建/样式重载都新建线程并做 binder 组件状态查询；仅在两个组件都设置成功时缓存，失败下次重试，后台线程改用 application context |
+| 剩余 Debug/Verbose 日志守卫 | `RunCommandService`、`TermuxActivity`、`TermuxOpenReceiver`、`TermuxService`、`FileReceiverActivity`、`SystemEventReceiver`、`TermuxTerminalSessionActivityClient` 及共享库 `TermuxSession`/`AppShell` 中仍会构造字符串或调用 `toString()`/`getIntentString()`/`replaceAll()` 的 Debug/Verbose 日志，改为仅在对应日志级别启用时执行 |
+
 ### 构建/工程
 | 改动 | 说明 |
 |---|---|
