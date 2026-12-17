@@ -861,9 +861,6 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 if (mToolsManageMode) toggleToolsManageMode();
             }
         });
-
-        // Initial state check for toggle tools.
-        refreshAllToggleStates();
     }
 
     /** Shared main-thread handler for delayed toggle re-checks. Reused instead of
