@@ -137,7 +137,8 @@
 | 改动 | 说明 |
 |---|---|
 | 云构建流水线 | release+debug 双包、Gradle cache、pre-release 自动保留最近 8 个；构建前运行 `testDebugUnitTest` 覆盖 terminal-emulator 等单元测试 |
-| Baseline Profile | 接入 `androidx.baselineprofile` 1.5.0 + `profileinstaller:1.4.1`；`:baseline-profile` 模块用 Java 编写启动生成器/`StartupBenchmarks`，GMD 配置 Pixel 6 API 31 AOSP。默认 `automaticGenerationDuringBuild=false`，常规 release 构建不启动模拟器；如需生成，手动触发 `baseline_profile.yml`（GitHub-hosted Ubuntu KVM + GMD 运行 `:app:generateBaselineProfile` 并上传产物）或本机执行 `./gradlew :app:generateBaselineProfile`，将 `app/src/main/generated/baselineProfiles/`（`baseline-prof.txt` + `startup-prof.txt`）提交（测试 APK 签名与 app 的 `custom` 签名保持一致） |
+| Baseline Profile | 接入 `androidx.baselineprofile` 1.5.0 + `profileinstaller:1.4.1`；`:baseline-profile` 模块用 Java 编写启动 + 非启动旅程生成器/`StartupBenchmarks`（`startup`、终端输入/输出/滚动、左右抽屉与会话菜单、快捷工具管理/编辑对话框、设置导航），GMD 配置 Pixel 6 API 31 AOSP。启动旅程同时写入 `startup-prof.txt`，其余旅程 `includeInStartupProfile=false` 仅合并进 `baseline-prof.txt`。默认 `automaticGenerationDuringBuild=false`，常规 release 构建不启动模拟器；如需生成，手动触发 `baseline_profile.yml`（GitHub-hosted Ubuntu KVM + GMD 运行 `:app:generateBaselineProfile` 并上传产物）或本机执行 `./gradlew :app:generateBaselineProfile`，将 `app/src/main/generated/baselineProfiles/`（`baseline-prof.txt` + `startup-prof.txt`）提交（测试 APK 签名与 app 的 `custom` 签名保持一致） |
+| 本地 socket 原生层 | `local-socket.cpp`：修复 `readNative()` 部分读取后仍按总长度读导致越界写/重复读的问题；补齐 JNI 字节数组/服务端 socket fd 在异常与错误分支的释放；用直接字符串扫描替代 `stringstream`/`getline` 解析 `/proc/<pid>/cmdline` 并保持原语义。`termux-shared` NDK 参数对齐 app/terminal-emulator：`-Os`、`-fno-stack-protector`、`-ffunction-sections`、`-fdata-sections`、`-fvisibility=hidden`、`--gc-sections`、16KB 页大小 |
 | bootstrap 下载前置 | ndk-build 的 `.incbin` 需要 zip 先就位（上游任务顺序 bug） |
 | bootstrap 版本 | 对齐上游 `2026.02.12-r1` + `%2B`/`apt.android-7` 编码 |
 

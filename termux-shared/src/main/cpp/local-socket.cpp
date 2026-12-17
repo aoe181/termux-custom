@@ -2,7 +2,6 @@
 #include <ctime>
 #include <cerrno>
 #include <jni.h>
-#include <sstream>
 #include <string>
 #include <unistd.h>
 
@@ -32,31 +31,36 @@ string jstring_to_stdstr(JNIEnv *env, jstring jString) {
 }
 
 /* Get characters before first occurrence of the delim in a std:string. */
-string get_string_till_first_delim(string str, char delim) {
-    if (!str.empty()) {
-        stringstream cmdline_args(str);
-        string tmp;
-        if (getline(cmdline_args, tmp, delim))
-            return tmp;
-    }
-    return "";
+string get_string_till_first_delim(const string& str, char delim) {
+    size_t pos = str.find(delim);
+    if (pos == string::npos)
+        return str;
+    return str.substr(0, pos);
 }
 
 /* Replace `\0` values with spaces in a std:string. */
-string replace_null_with_space(string str) {
+string replace_null_with_space(const string& str) {
     if (str.empty())
         return "";
 
-    stringstream tokens(str);
-    string tmp;
     string str_spaced;
-    while (getline(tokens, tmp, '\0')){
-        str_spaced.append(" " + tmp);
-    }
-
-    if (!str_spaced.empty()) {
-        if (str_spaced.front() == ' ')
-            str_spaced.erase(0, 1);
+    size_t start = 0;
+    bool first = true;
+    while (true) {
+        size_t end = str.find('\0', start);
+        if (end == string::npos) {
+            if (!first)
+                str_spaced.push_back(' ');
+            str_spaced.append(str, start, str.size() - start);
+            break;
+        }
+        if (!first)
+            str_spaced.push_back(' ');
+        str_spaced.append(str, start, end - start);
+        first = false;
+        start = end + 1;
+        if (start == str.size())
+            break;
     }
 
     return str_spaced;
@@ -268,7 +272,11 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_createServerSocketNat
     }
 
     jbyte* path = env->GetByteArrayElements(pathArray, nullptr);
-    if (checkJniException(env)) return NULL;
+    if (checkJniException(env)) {
+        if (path != nullptr) env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
+        close(fd);
+        return NULL;
+    }
     if (path == nullptr) {
         close(fd);
         return getJniResult(env, logTitle, -1, "createServerSocketNative(): Path passed is null");
@@ -276,11 +284,15 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_createServerSocketNat
 
     // On Linux, sun_path is 108 bytes (UNIX_PATH_MAX) in size
     int chars = env->GetArrayLength(pathArray);
-    if (checkJniException(env)) return NULL;
+    if (checkJniException(env)) {
+        env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
+        close(fd);
+        return NULL;
+    }
     if (chars >= 108 || chars >= sizeof(struct sockaddr_un) - sizeof(sa_family_t)) {
         env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
-        if (checkJniException(env)) return NULL;
         close(fd);
+        if (checkJniException(env)) return NULL;
         return getJniResult(env, logTitle, -1, "createServerSocketNative(): Path passed is too long");
     }
 
@@ -291,8 +303,8 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_createServerSocketNat
     if (::bind(fd, reinterpret_cast<struct sockaddr*>(&adr), sizeof(adr)) == -1) {
         int errnoBackup = errno;
         env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
-        if (checkJniException(env)) return NULL;
         close(fd);
+        if (checkJniException(env)) return NULL;
         return getJniResult(env, logTitle, -1, errnoBackup,
                             "createServerSocketNative(): Bind to local socket at path \"" + string(adr.sun_path) + "\" with fd " + to_string(fd) + " failed");
     }
@@ -301,14 +313,17 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_createServerSocketNat
     if (listen(fd, backlog) == -1) {
         int errnoBackup = errno;
         env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
-        if (checkJniException(env)) return NULL;
         close(fd);
+        if (checkJniException(env)) return NULL;
         return getJniResult(env, logTitle, -1, errnoBackup,
                             "createServerSocketNative(): Listen on local socket at path \"" + string(adr.sun_path) + "\" with fd " + to_string(fd) + " failed");
     }
 
     env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
-    if (checkJniException(env)) return NULL;
+    if (checkJniException(env)) {
+        close(fd);
+        return NULL;
+    }
 
     // Return success and server socket fd in JniResult.intData field
     return getJniResult(env, logTitle, fd);
@@ -359,7 +374,10 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_readNative(JNIEnv *en
     }
 
     jbyte* data = env->GetByteArrayElements(dataArray, nullptr);
-    if (checkJniException(env)) return NULL;
+    if (checkJniException(env)) {
+        if (data != nullptr) env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
+        return NULL;
+    }
     if (data == nullptr) {
         return getJniResult(env, logTitle, -1, "readNative(): data passed is null");
     }
@@ -367,7 +385,10 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_readNative(JNIEnv *en
     struct timespec time = {};
     jbyte* current = data;
     int bytes = env->GetArrayLength(dataArray);
-    if (checkJniException(env)) return NULL;
+    if (checkJniException(env)) {
+        env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
+        return NULL;
+    }
     int bytesRead = 0;
     while (bytesRead < bytes) {
         if (deadline > 0) {
@@ -387,7 +408,7 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_readNative(JNIEnv *en
         }
 
         // Read data from socket
-        int ret = read(fd, current, bytes);
+        int ret = read(fd, current, bytes - bytesRead);
         if (ret == -1) {
             int errnoBackup = errno;
             env->ReleaseByteArrayElements(dataArray, data, 0);
@@ -422,7 +443,10 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_sendNative(JNIEnv *en
     }
 
     jbyte* data = env->GetByteArrayElements(dataArray, nullptr);
-    if (checkJniException(env)) return NULL;
+    if (checkJniException(env)) {
+        if (data != nullptr) env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
+        return NULL;
+    }
     if (data == nullptr) {
         return getJniResult(env, logTitle, -1, "sendNative(): data passed is null");
     }
@@ -430,7 +454,10 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_sendNative(JNIEnv *en
     struct timespec time = {};
     jbyte* current = data;
     int bytes = env->GetArrayLength(dataArray);
-    if (checkJniException(env)) return NULL;
+    if (checkJniException(env)) {
+        env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
+        return NULL;
+    }
     while (bytes > 0) {
         if (deadline > 0) {
             if (clock_gettime(CLOCK_REALTIME, &time) != -1) {

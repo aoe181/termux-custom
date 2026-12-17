@@ -38,7 +38,8 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             ndkBuild {
-                cppFlags ''
+                cppFlags "-Os", "-fno-stack-protector", "-ffunction-sections", "-fdata-sections", "-fvisibility=hidden"
+                arguments "APP_LDFLAGS+=-Wl,-z,max-page-size=16384"
             }
         }
     }
