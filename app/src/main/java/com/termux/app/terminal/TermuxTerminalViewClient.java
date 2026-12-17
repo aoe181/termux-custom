@@ -64,6 +64,9 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
 
     private Runnable mShowSoftKeyboardRunnable;
 
+    /** Reused focus listener so style reloads/new sessions do not allocate a new listener every time. */
+    private View.OnFocusChangeListener mTerminalViewFocusChangeListener;
+
     private boolean mShowSoftKeyboardIgnoreOnce;
     private boolean mShowSoftKeyboardWithDelayOnce;
 
@@ -609,27 +612,30 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             }
         }
 
-        mActivity.getTerminalView().setOnFocusChangeListener(new View.OnFocusChangeListener() {
-            @Override
-            public void onFocusChange(View view, boolean hasFocus) {
-                // Force show soft keyboard if TerminalView or toolbar text input view has
-                // focus and close it if they don't
-                boolean textInputViewHasFocus = false;
-                final EditText textInputView =  mActivity.findViewById(R.id.terminal_toolbar_text_input);
-                if (textInputView != null) textInputViewHasFocus = textInputView.hasFocus();
+        if (mTerminalViewFocusChangeListener == null) {
+            mTerminalViewFocusChangeListener = new View.OnFocusChangeListener() {
+                @Override
+                public void onFocusChange(View view, boolean hasFocus) {
+                    // Force show soft keyboard if TerminalView or toolbar text input view has
+                    // focus and close it if they don't
+                    boolean textInputViewHasFocus = false;
+                    final EditText textInputView =  mActivity.findViewById(R.id.terminal_toolbar_text_input);
+                    if (textInputView != null) textInputViewHasFocus = textInputView.hasFocus();
 
-                if (hasFocus || textInputViewHasFocus) {
-                    if (mShowSoftKeyboardIgnoreOnce) {
-                        mShowSoftKeyboardIgnoreOnce = false; return;
+                    if (hasFocus || textInputViewHasFocus) {
+                        if (mShowSoftKeyboardIgnoreOnce) {
+                            mShowSoftKeyboardIgnoreOnce = false; return;
+                        }
+                        Logger.logVerbose(LOG_TAG, "Showing soft keyboard on focus change");
+                    } else {
+                        Logger.logVerbose(LOG_TAG, "Hiding soft keyboard on focus change");
                     }
-                    Logger.logVerbose(LOG_TAG, "Showing soft keyboard on focus change");
-                } else {
-                    Logger.logVerbose(LOG_TAG, "Hiding soft keyboard on focus change");
-                }
 
-                KeyboardUtils.setSoftKeyboardVisibility(getShowSoftKeyboardRunnable(), mActivity, mActivity.getTerminalView(), hasFocus || textInputViewHasFocus);
-            }
-        });
+                    KeyboardUtils.setSoftKeyboardVisibility(getShowSoftKeyboardRunnable(), mActivity, mActivity.getTerminalView(), hasFocus || textInputViewHasFocus);
+                }
+            };
+        }
+        mActivity.getTerminalView().setOnFocusChangeListener(mTerminalViewFocusChangeListener);
 
         // Do not force show soft keyboard if termux-reload-settings command was run with hardware keyboard
         // or soft keyboard is to be hidden or is disabled

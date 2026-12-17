@@ -85,12 +85,12 @@ public class KeyboardUtils {
     }
 
     public static void setDisableSoftKeyboardFlags(final Activity activity) {
-        if (activity != null && activity.getWindow() != null)
+        if (activity != null && activity.getWindow() != null && !areDisableSoftKeyboardFlagsSet(activity))
             activity.getWindow().setFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM, WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
     }
 
     public static void clearDisableSoftKeyboardFlags(final Activity activity) {
-        if (activity != null && activity.getWindow() != null)
+        if (activity != null && activity.getWindow() != null && areDisableSoftKeyboardFlagsSet(activity))
             activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
     }
 
@@ -109,7 +109,8 @@ public class KeyboardUtils {
         // https://developer.android.com/reference/android/view/WindowManager.LayoutParams#SOFT_INPUT_ADJUST_RESIZE
         // https://medium.com/androiddevelopers/animating-your-keyboard-fb776a8fb66d
         // https://stackoverflow.com/a/65194077/14686958
-        if (activity != null && activity.getWindow() != null)
+        if (activity != null && activity.getWindow() != null
+            && activity.getWindow().getAttributes().softInputMode != WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             activity.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
 

@@ -11,6 +11,7 @@ import android.graphics.Typeface;
 import android.media.AudioAttributes;
 import android.media.SoundPool;
 import android.text.TextUtils;
+import android.view.View;
 import androidx.recyclerview.widget.RecyclerView;
 
 import androidx.annotation.NonNull;
@@ -54,6 +55,10 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
      *  non-ASCII width cache, so rebuilding it on every new session slows first draws. */
     private long mLastColorsFileStamp = Long.MIN_VALUE;
     private long mLastFontFileStamp = Long.MIN_VALUE;
+
+    /** Last decor view/color passed to setBackgroundColor(), to skip redundant restyling calls. */
+    private View mLastBackgroundDecorView;
+    private int mLastBackgroundColor;
 
     private static final String LOG_TAG = "TermuxTerminalSessionActivityClient";
 
@@ -552,7 +557,13 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         if (!mActivity.isVisible()) return;
         TerminalSession session = mActivity.getCurrentSession();
         if (session != null && session.getEmulator() != null) {
-            mActivity.getWindow().getDecorView().setBackgroundColor(session.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            final View decorView = mActivity.getWindow().getDecorView();
+            final int backgroundColor = session.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND];
+            if (decorView != mLastBackgroundDecorView || backgroundColor != mLastBackgroundColor) {
+                decorView.setBackgroundColor(backgroundColor);
+                mLastBackgroundDecorView = decorView;
+                mLastBackgroundColor = backgroundColor;
+            }
         }
     }
 

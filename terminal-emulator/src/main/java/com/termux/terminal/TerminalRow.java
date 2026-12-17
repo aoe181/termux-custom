@@ -164,6 +164,41 @@ public final class TerminalRow {
         mHasNonOneWidthOrSurrogateChars = false;
         mHasTerminalBitmap = false;
         mHasDrawableContent = isDrawableStyle(style);
+        mLineWrap = false;
+    }
+
+    /**
+     * Write a run of printable ASCII bytes (0x20..0x7E) at {@code startColumn} with a single
+     * style. Caller guarantees the columns are in bounds and that the run does not cross the
+     * right margin. Falls back to {@link #setChar(int, int, long)} for rows with wide or
+     * surrogate characters or for terminal bitmap styles.
+     */
+    void setAsciiRun(int startColumn, byte[] buffer, int offset, int length, long style) {
+        if (length <= 0) return;
+
+        if (mHasNonOneWidthOrSurrogateChars || TextStyle.isTerminalBitmap(style)) {
+            for (int i = 0; i < length; i++) {
+                setChar(startColumn + i, buffer[offset + i], style);
+            }
+            return;
+        }
+
+        if (startColumn < 0 || startColumn + length > mStyle.length) {
+            throw new IllegalArgumentException("TerminalRow.setAsciiRun(): startColumn=" + startColumn
+                + ", length=" + length + ", columns=" + mColumns);
+        }
+
+        Arrays.fill(mStyle, startColumn, startColumn + length, style);
+        boolean hasDrawableContent = mHasDrawableContent || isDrawableStyle(style);
+        final char[] text = mText;
+        for (int i = 0; i < length; i++) {
+            final char c = (char) (buffer[offset + i] & 0xFF);
+            text[startColumn + i] = c;
+            if (c != ' ') hasDrawableContent = true;
+        }
+        mHasDrawableContent = hasDrawableContent;
+        final int endColumn = startColumn + length;
+        if (mSpaceUsed < endColumn) mSpaceUsed = endColumn;
     }
 
     // https://github.com/steven676/Android-Terminal-Emulator/commit/9a47042620bec87617f0b4f5d50568535668fe26

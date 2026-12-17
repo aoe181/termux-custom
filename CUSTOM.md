@@ -41,6 +41,17 @@
 | 中文本地化 176 条（两模块，含 DOCTYPE 实体块） | `values-zh-rCN/strings.xml` ×2 |
 | `fullscreen-mode=no\|status\|immersive` 属性（沉浸式含软键盘 workaround） | `TermuxPropertyConstants` / `TermuxActivity` |
 
+### 上游修复同步（2026-12-18）
+| 上游提交 | 说明 |
+|---|---|
+| `5b507a89` | `TerminalSession` 用 `AtomicBoolean` 合并 `MSG_NEW_INPUT`，长时间运行后不再堆积主线程消息导致输出延迟 |
+| `5dbc6ec2` | OSC 长度上限判断改查 `;` 分隔符，修复 OSC 52 大段剪贴板数据超过默认 16KB 被截断并泄漏到屏幕；补测试 |
+| `72b82e6b` | `TerminalRow.clear()` 复位 `mLineWrap = false`，修复复用记录行复制时多出换行空格 |
+| `73ad7805` | `KEYCODE_SYSRQ` 返回 null 不再拦截，硬件 PrtScr 可正常系统截图；补测试 |
+| `29e2f153` | 新增 `TiffImage` TIFF 解码器（Uncompressed / JPEG / PackBits），`TerminalBitmap.decodeByteArray()` 接入，支持 `chafa -f iterm2` |
+| `432440c0` | `TerminalSessionClient` 增加 `hasLogLevelDebug/Verbose`；`Logger` 按日志级别输出异常简要消息或完整堆栈 |
+| `8f175af7` / `b9b45ebd` / `e2b18af4` | `TerminalRenderer` 位图绘制同步上游：修复位图左侧文本未绘制、位图后列偏移/选区状态未复位；连续位图 cell 合并绘制并复用 Rect/Paint；位图上叠加半透明选区与光标（下划线/竖条/方块） |
+
 ### Android 15/16 适配
 | 改动 | 说明 |
 |---|---|
@@ -114,7 +125,10 @@
 | 日志字符串守卫 | `TermuxSession`/`AppShell` 的 `ExecutionCommand.toString()`/环境变量 `Joiner` 日志、`TermuxService.onStartCommand()` 的 Intent 日志改为仅在对应日志级别启用时构造；`Logger.logExtendedMessage()` 在分片前按级别早退；`dumpPropertiesToLog()`/`dumpInternalPropertiesToLog()` 在 NORMAL 级别不再拼大字符串 |
 | 环境 APPS_DIR 复用 | `TermuxShellEnvironment.getEnvironment()` 优先复用 `TermuxAppShellEnvironment` 已缓存的 `TERMUX_APP__DATA_DIR` 拼出 `TERMUX__APPS_DIR`，缺失时才回退 PackageManager 查询，新会话/后台命令少一次 binder IPC |
 | 会话读缓冲 4KB → 64KB | `TermSessionInputReader` 读缓冲对齐 64KB ByteQueue 与主线程接收缓冲，批量输出时减少 pty `read()` 与 `MSG_NEW_INPUT` 次数（交互输入仍立即返回，不增加延迟） |
-| 通知/渲染器热路径 | 前台通知的 3 个 PendingIntent 改为惰性缓存复用；`TerminalRenderer` 记录上次 Paint 颜色/粗体/下划线/斜体/删除线并跳过重复 setter；Sixel `getSixelRect()` 新增复用 Rect 重载，避免每个 bitmap run 分配 Rect |
+| 通知/渲染器热路径 | 前台通知的 3 个 PendingIntent 改为惰性缓存复用；`TerminalRenderer` 记录上次 Paint 颜色/粗体/下划线/斜体/删除线并跳过重复 setter；位图绘制改为复用 Rect/RectF/Paint，不再为每个 cell 分配对象 |
+| ASCII 输出批量写入 | `TerminalEmulator.emitAsciiRun()` 调用新增的 `TerminalRow.setAsciiRun()`：连续可打印 ASCII 一次 `Arrays.fill(mStyle)` + 直接写 `mText`，跳过逐字符 `setChar()` 的边界/宽度检查；宽字符行或位图样式自动回退原路径 |
+| 渲染器判断预计算 | `TerminalRenderer` 构造时预计算 ASCII 字体宽度不匹配表（按实际宽度与单宽两张表），热循环不再逐字符做浮点除法；光标颜色改用局部 `palette` 引用 |
+| 样式刷新去冗余 | 新建会话 `ACTION_RELOAD_STYLE` 时：背景色缓存跳过同色 `decorView.setBackgroundColor()`；`TermuxTerminalViewClient` 复用焦点监听器；`KeyboardUtils` 跳过已生效的输入法 flag / `SOFT_INPUT_ADJUST_RESIZE` 窗口设置；`TermuxService.createTermuxSession()` 的 Debug 日志字符串仅在 Debug 级别构造 |
 
 ### 构建/工程
 | 改动 | 说明 |
@@ -222,7 +236,7 @@ unzip -o -q drawerlayout-1.2.0-sources.jar && grep -n -B4 -A12 setEdgeSize andro
 - 性能回归用大输出压测（2 万行中文过终端 vs /dev/null 基线），历史脚本已随手清理，需要时按此思路重写即可
 - **噪声认知**：跨轮 ±10%（温度/后台），同轮 <3%。验收跑两轮，提升必须超噪声
 - 性能改动纪律：先测量定位 → 最小改动 → 等价性验证 → 双轮实测，无效即撤
-- debug 包才能 logcat 调试；release 包 `/proc` 受 hidepid 限制、进程不可见
+- debug 包才能 logcat 调试；release 包默认 `/proc` 进程不可见，`termux.properties` 开 `allow-process-inspection=true` 后通过 `prctl(PR_SET_DUMPABLE, 1)` 恢复自身可见
 
 ### 采样终端 CPU 的正确姿势
 
