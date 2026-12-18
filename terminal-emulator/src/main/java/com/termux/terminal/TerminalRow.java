@@ -201,6 +201,36 @@ public final class TerminalRow {
         if (mSpaceUsed < endColumn) mSpaceUsed = endColumn;
     }
 
+    /**
+     * Write a run of double-width BMP characters. Equivalent to calling
+     * {@link #setChar(int, int, long)} at every even column from {@code startColumn}, but
+     * compresses the suffix once on simple rows instead of rescanning the row per character.
+     */
+    void setWideRun(int startColumn, char[] codePoints, int count, long style) {
+        if (count <= 0) return;
+        final int endColumn = startColumn + count * 2;
+        if (!mHasNonOneWidthOrSurrogateChars && !mHasTerminalBitmap && mSpaceUsed == mColumns
+            && !TextStyle.isTerminalBitmap(style)
+            && startColumn >= 0 && endColumn <= mColumns) {
+            final int suffixLength = mColumns - endColumn;
+            if (suffixLength > 0) {
+                System.arraycopy(mText, endColumn, mText, startColumn + count, suffixLength);
+            }
+            for (int i = 0; i < count; i++) {
+                mText[startColumn + i] = codePoints[i];
+                mStyle[startColumn + i * 2] = style;
+            }
+            mSpaceUsed = mColumns - count;
+            mHasNonOneWidthOrSurrogateChars = true;
+            // A width-2 code point is never ' ', so the row has drawable content.
+            mHasDrawableContent = true;
+            return;
+        }
+        for (int i = 0; i < count; i++) {
+            setChar(startColumn + i * 2, codePoints[i], style);
+        }
+    }
+
     // https://github.com/steven676/Android-Terminal-Emulator/commit/9a47042620bec87617f0b4f5d50568535668fe26
     public void setChar(int columnToSet, int codePoint, long style) {
         if (columnToSet  < 0 || columnToSet >= mStyle.length)

@@ -51,6 +51,62 @@ public class TerminalRowTest extends TestCase {
 		}
 	}
 
+	private static void assertRowsEqual(TerminalRow expected, TerminalRow actual) {
+		assertEquals(expected.getSpaceUsed(), actual.getSpaceUsed());
+		assertEquals(expected.hasOnlyOneWidthChars(), actual.hasOnlyOneWidthChars());
+		assertEquals(expected.mHasTerminalBitmap, actual.mHasTerminalBitmap);
+		assertEquals(expected.mLineWrap, actual.mLineWrap);
+		assertEquals(expected.isBlankForColumns(expected.mStyle.length), actual.isBlankForColumns(actual.mStyle.length));
+		assertTrue("mStyle", Arrays.equals(expected.mStyle, actual.mStyle));
+		for (int i = 0; i < expected.getSpaceUsed(); i++) {
+			assertEquals("char=" + i, expected.mText[i], actual.mText[i]);
+		}
+		for (int column = 0; column <= expected.mStyle.length; column++) {
+			assertEquals("findStartOfColumn=" + column, expected.findStartOfColumn(column), actual.findStartOfColumn(column));
+		}
+	}
+
+	public void testSetWideRunMatchesSetChar() {
+		final long styleA = TextStyle.encode(2, 3, TextStyle.CHARACTER_ATTRIBUTE_BOLD);
+		final long styleB = TextStyle.encode(5, 6, TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE);
+		final char[] codePoints = {'中', '文', '测', '试'};
+
+		TerminalRow viaRun = new TerminalRow(COLUMNS, styleA);
+		TerminalRow viaChar = new TerminalRow(COLUMNS, styleA);
+		for (TerminalRow r : new TerminalRow[]{viaRun, viaChar}) {
+			for (int col = 1; col < COLUMNS; col += 7) r.setChar(col, (char) ('a' + col % 26), styleB);
+			r.setChar(5, 'Z', styleA);
+		}
+		final int start = 2;
+		viaRun.setWideRun(start, codePoints, codePoints.length, styleB);
+		for (int i = 0; i < codePoints.length; i++) {
+			viaChar.setChar(start + i * 2, codePoints[i], styleB);
+		}
+		assertRowsEqual(viaChar, viaRun);
+		assertEquals(COLUMNS - codePoints.length, viaRun.getSpaceUsed());
+		assertFalse(viaRun.hasOnlyOneWidthChars());
+
+		TerminalRow complexRun = new TerminalRow(COLUMNS, styleA);
+		TerminalRow complexChar = new TerminalRow(COLUMNS, styleA);
+		for (TerminalRow r : new TerminalRow[]{complexRun, complexChar}) {
+			r.setChar(1, '中', styleB);
+			r.setChar(4, 'a', styleA);
+		}
+		complexRun.setWideRun(4, codePoints, 2, styleB);
+		complexChar.setChar(4, codePoints[0], styleB);
+		complexChar.setChar(6, codePoints[1], styleB);
+		assertRowsEqual(complexChar, complexRun);
+
+		TerminalRow bitmapRun = new TerminalRow(COLUMNS, styleA);
+		TerminalRow bitmapChar = new TerminalRow(COLUMNS, styleA);
+		final long bitmapStyle = TextStyle.encodeTerminalBitmap(1, 2, 3);
+		bitmapRun.setWideRun(0, codePoints, 2, bitmapStyle);
+		bitmapChar.setChar(0, codePoints[0], bitmapStyle);
+		bitmapChar.setChar(2, codePoints[1], bitmapStyle);
+		assertRowsEqual(bitmapChar, bitmapRun);
+		assertTrue(bitmapRun.mHasTerminalBitmap);
+	}
+
 	public void testSimpleDiaresis() {
 		row.setChar(0, DIARESIS_CODEPOINT, 0);
 		assertEquals(81, row.getSpaceUsed());

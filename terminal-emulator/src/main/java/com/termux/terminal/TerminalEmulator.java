@@ -436,6 +436,7 @@ public final class TerminalEmulator {
     private byte mUtf8ToFollow, mUtf8Index;
     private final byte[] mUtf8InputBuffer = new byte[4];
     private int mLastEmittedCodePoint = -1;
+    private char[] mFastWideRunBuffer = new char[0];
 
     public final TerminalColors mColors = new TerminalColors();
 
@@ -712,8 +713,14 @@ public final class TerminalEmulator {
                 emitAsciiRun(buffer, i, runLength);
                 i += runLength;
             } else {
-                processByte(buffer[i]);
-                i++;
+                int wideRunBytes = ((buffer[i] & 0xF0) == 0xE0)
+                    ? emitFastWideRun(buffer, i, length) : 0;
+                if (wideRunBytes > 0) {
+                    i += wideRunBytes;
+                } else {
+                    processByte(buffer[i]);
+                    i++;
+                }
             }
         }
     }
@@ -745,6 +752,72 @@ public final class TerminalEmulator {
         return (cp >= 0x4E00 && cp <= 0x9FFF)   // CJK Unified Ideographs
             || (cp >= 0x3400 && cp <= 0x4DBF)   // CJK Unified Extension A
             || (cp >= 0xAC00 && cp <= 0xD7A3);  // Hangul Syllables
+    }
+
+    /** Decode one valid, assigned, double-width BMP character from a 3-byte UTF-8 sequence.
+     *  Returns -1 if any fallback-worthy case is present so the caller can use the
+     *  original byte-at-a-time decoder and preserve its exact semantics. */
+    private static int decodeFastWideCodePoint(byte[] buffer, int offset, int length) {
+        if (offset + 2 >= length) return -1;
+        int b0 = buffer[offset] & 0xFF;
+        if ((b0 & 0xF0) != 0xE0) return -1;
+        int b1 = buffer[offset + 1] & 0xFF;
+        int b2 = buffer[offset + 2] & 0xFF;
+        if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80) return -1;
+        int codePoint = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
+        if (codePoint < 0x800) return -1;
+        if (WcWidth.width(codePoint) != 2) return -1;
+        if (!isKnownAssignedCodePoint(codePoint)) {
+            int type = Character.getType(codePoint);
+            if (type == Character.UNASSIGNED || type == Character.SURROGATE) return -1;
+        }
+        return codePoint;
+    }
+
+    /** Emit a run of valid 3-byte UTF-8 double-width characters at the cursor. Equivalent
+     *  to {@link #emitCodePoint(int)} per character for the accepted cases; anything else
+     *  returns 0 before changing emitter state so the caller falls back to processByte(). */
+    private int emitFastWideRun(byte[] buffer, int offset, int length) {
+        if (!canProcessAsciiRun() || !isDecsetInternalBitSet(DECSET_BIT_AUTOWRAP)) return 0;
+
+        final boolean wrap = mCursorCol == mRightMargin - 1;
+        final int startColumn = wrap ? mLeftMargin : mCursorCol;
+        if (startColumn < 0 || startColumn + 2 > mRightMargin) return 0;
+        final int maxChars = Math.min((mRightMargin - startColumn) / 2, (length - offset) / 3);
+        if (maxChars <= 0) return 0;
+
+        if (mFastWideRunBuffer.length < maxChars) mFastWideRunBuffer = new char[maxChars];
+        int count = 0;
+        int position = offset;
+        int lastCodePoint = -1;
+        while (count < maxChars) {
+            int codePoint = decodeFastWideCodePoint(buffer, position, length);
+            if (codePoint < 0) break;
+            mFastWideRunBuffer[count++] = (char) codePoint;
+            lastCodePoint = codePoint;
+            position += 3;
+        }
+        if (count == 0) return 0;
+
+        if (wrap) {
+            mScreen.setLineWrap(mCursorRow);
+            mCursorCol = mLeftMargin;
+            if (mCursorRow + 1 < mBottomMargin) {
+                mCursorRow++;
+            } else {
+                scrollDownOneLine();
+            }
+        }
+
+        final long style = getStyle();
+        mScreen.allocateFullLineIfNecessary(mScreen.externalToInternalRow(mCursorRow))
+            .setWideRun(mCursorCol, mFastWideRunBuffer, count, style);
+
+        mLastEmittedCodePoint = lastCodePoint;
+        final int endColumn = mCursorCol + count * 2;
+        mAboutToAutoWrap = (endColumn == mRightMargin);
+        mCursorCol = Math.min(endColumn, mRightMargin - 1);
+        return count * 3;
     }
 
     private void processByte(byte byteToProcess) {

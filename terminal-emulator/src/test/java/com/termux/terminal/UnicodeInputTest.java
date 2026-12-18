@@ -1,8 +1,80 @@
 package com.termux.terminal;
 
 import java.io.UnsupportedEncodingException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 public class UnicodeInputTest extends TerminalTestCase {
+
+	private static TerminalEmulator newEmulator(int columns, int rows) {
+		return new TerminalEmulator(new TerminalTestCase.MockTerminalOutput(), columns, rows,
+			TerminalTestCase.INITIAL_CELL_WIDTH_PIXELS, TerminalTestCase.INITIAL_CELL_HEIGHT_PIXELS, rows * 2, null);
+	}
+
+	private static void assertSameTerminalState(TerminalEmulator expected, TerminalEmulator actual) {
+		assertEquals(expected.getCursorRow(), actual.getCursorRow());
+		assertEquals(expected.getCursorCol(), actual.getCursorCol());
+		assertEquals(expected.isAlternateBufferActive(), actual.isAlternateBufferActive());
+		TerminalBuffer eBuffer = expected.getScreen();
+		TerminalBuffer aBuffer = actual.getScreen();
+		int transcriptRows = eBuffer.getActiveTranscriptRows();
+		assertEquals(transcriptRows, aBuffer.getActiveTranscriptRows());
+		for (int row = -transcriptRows; row < expected.mRows; row++) {
+			TerminalRow eRow = eBuffer.allocateFullLineIfNecessary(eBuffer.externalToInternalRow(row));
+			TerminalRow aRow = aBuffer.allocateFullLineIfNecessary(aBuffer.externalToInternalRow(row));
+			String prefix = "row=" + row;
+			assertEquals(prefix + " spaceUsed", eRow.getSpaceUsed(), aRow.getSpaceUsed());
+			assertEquals(prefix + " lineWrap", eBuffer.getLineWrap(row), aBuffer.getLineWrap(row));
+			assertEquals(prefix + " wideFlag", eRow.hasOnlyOneWidthChars(), aRow.hasOnlyOneWidthChars());
+			assertEquals(prefix + " bitmap", eRow.mHasTerminalBitmap, aRow.mHasTerminalBitmap);
+			assertTrue(prefix + " styles", Arrays.equals(eRow.mStyle, aRow.mStyle));
+			int used = eRow.getSpaceUsed();
+			for (int i = 0; i < used; i++) {
+				assertEquals(prefix + " char=" + i, eRow.mText[i], aRow.mText[i]);
+			}
+			for (int column = 0; column <= expected.mColumns; column++) {
+				assertEquals(prefix + " findStartOfColumn=" + column,
+					eRow.findStartOfColumn(column), aRow.findStartOfColumn(column));
+			}
+		}
+	}
+
+	private static void assertAppendMatchesByteByByte(int columns, int rows, byte[] input) {
+		TerminalEmulator fast = newEmulator(columns, rows);
+		TerminalEmulator slow = newEmulator(columns, rows);
+		fast.append(input, input.length);
+		byte[] single = new byte[1];
+		for (byte b : input) {
+			single[0] = b;
+			slow.append(single, 1);
+		}
+		assertSameTerminalState(slow, fast);
+	}
+
+	public void testWideUtf8FastPathMatchesSlowPath() {
+		assertAppendMatchesByteByByte(7, 3,
+			"A中文B测试中文字\033[31m红色\033[0m123中".getBytes(StandardCharsets.UTF_8));
+		// Fill lines exactly, wrap, and scroll with wide characters.
+		assertAppendMatchesByteByByte(5, 2, "中文中文中文中文中文中文中".getBytes(StandardCharsets.UTF_8));
+		// Styled wide text, vertical scroll region, and a wide char at the last column.
+		assertAppendMatchesByteByByte(8, 4,
+			"\033[1;31m中文ab测试\033[0m\r\n\033[2;4r\033[2;1H中文体外边\033[2;8H中".getBytes(StandardCharsets.UTF_8));
+		// Combining chars and line-drawing charset disable the fast path where appropriate.
+		assertAppendMatchesByteByByte(6, 3,
+			"中\u0302a中\033(0lqqk\033(B\033[4h中文\033[4l中".getBytes(StandardCharsets.UTF_8));
+		// Non-BMP wide chars, overlong encodings, malformed sequences, and surrogates.
+		byte[] mixed = new byte[]{
+			(byte) 0xE4, (byte) 0xB8, (byte) 0xAD, // 中
+			(byte) 0xE4, 'A',
+			(byte) 0xE0, (byte) 0x80, (byte) 0x80,
+			(byte) 0xED, (byte) 0xA0, (byte) 0x80,
+			(byte) 0xF0, (byte) 0xA0, (byte) 0x80, (byte) 0x80, // U+20000
+			(byte) 0xE6, (byte) 0x96, (byte) 0x87
+		};
+		assertAppendMatchesByteByByte(6, 3, mixed);
+		// Auto-wrap disabled.
+		assertAppendMatchesByteByByte(4, 2, "\033[?7l中文枝中a".getBytes(StandardCharsets.UTF_8));
+	}
 
 	public void testIllFormedUtf8SuccessorByteNotConsumed() throws Exception {
 		// The Unicode Standard Version 6.2 – Core Specification (http://www.unicode.org/versions/Unicode6.2.0/ch03.pdf):
