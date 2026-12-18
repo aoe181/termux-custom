@@ -66,6 +66,7 @@ jobs:
         run: |
           ./gradlew ":baseline-profile:${TASK}" \
             -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect \
+            -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR \
             --max-workers=1 \
             --no-daemon \
             --stacktrace
