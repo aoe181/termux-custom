@@ -15,7 +15,6 @@ import android.text.util.Linkify;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 
-import com.google.common.base.Strings;
 import com.termux.shared.R;
 import com.termux.shared.theme.ThemeUtils;
 
@@ -65,7 +64,7 @@ public class MarkdownUtils {
             backticksCountToUse = maxConsecutiveBackTicksCount + 1;
 
         // create a string with n backticks where n==backticksCountToUse
-        String backticksToUse = Strings.repeat(backtick, backticksCountToUse);
+        String backticksToUse = repeatString(backtick, backticksCountToUse);
 
         if (codeBlock)
             return backticksToUse + "\n" + string + "\n" + backticksToUse;
@@ -78,6 +77,13 @@ public class MarkdownUtils {
 
             return backticksToUse + string + backticksToUse;
         }
+    }
+
+    private static String repeatString(@NonNull String string, int count) {
+        StringBuilder builder = new StringBuilder(string.length() * count);
+        for (int i = 0; i < count; i++)
+            builder.append(string);
+        return builder.toString();
     }
 
     /**

@@ -6,9 +6,6 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.google.common.collect.BiMap;
-import com.google.common.collect.ImmutableBiMap;
-import com.google.common.primitives.Primitives;
 import com.termux.shared.file.FileUtils;
 import com.termux.shared.file.filesystem.FileType;
 import com.termux.shared.logger.Logger;
@@ -17,9 +14,12 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 
@@ -68,20 +68,29 @@ public class SharedProperties {
     private final Object mLock = new Object();
 
     /** Defines the bidirectional map for boolean values and their internal values  */
-    public static final ImmutableBiMap<String, Boolean> MAP_GENERIC_BOOLEAN =
-        new ImmutableBiMap.Builder<String, Boolean>()
-            .put("true", true)
-            .put("false", false)
-            .build();
+    public static final Map<String, Boolean> MAP_GENERIC_BOOLEAN = createMap(
+        "true", true,
+        "false", false);
 
     /** Defines the bidirectional map for inverted boolean values and their internal values  */
-    public static final ImmutableBiMap<String, Boolean> MAP_GENERIC_INVERTED_BOOLEAN =
-        new ImmutableBiMap.Builder<String, Boolean>()
-            .put("true", false)
-            .put("false", true)
-            .build();
+    public static final Map<String, Boolean> MAP_GENERIC_INVERTED_BOOLEAN = createMap(
+        "true", false,
+        "false", true);
 
     private static final String LOG_TAG = "SharedProperties";
+
+    @SuppressWarnings("unchecked")
+    private static <K, V> Map<K, V> createMap(Object... keyValuePairs) {
+        if (keyValuePairs.length % 2 != 0)
+            throw new IllegalArgumentException("keyValuePairs must contain an even number of entries");
+        Map<K, V> map = new LinkedHashMap<>(keyValuePairs.length / 2);
+        for (int i = 0; i < keyValuePairs.length; i += 2) {
+            K key = (K) keyValuePairs[i];
+            V value = (V) keyValuePairs[i + 1];
+            map.put(key, value);
+        }
+        return Collections.unmodifiableMap(map);
+    }
 
     /**
      * Constructor for the SharedProperties class.
@@ -405,7 +414,7 @@ public class SharedProperties {
         boolean put = false;
         if (value != null) {
             Class<?> clazz = value.getClass();
-            if (clazz.isPrimitive() || Primitives.isWrapperType(clazz) || value instanceof String) {
+            if (clazz.isPrimitive() || isWrapperType(clazz) || value instanceof String) {
                 put = true;
             }
         } else {
@@ -419,6 +428,12 @@ public class SharedProperties {
             Logger.logError(LOG_TAG, "Cannot put a non-primitive value for the key \"" + key + "\" into properties map");
             return false;
         }
+    }
+
+    private static boolean isWrapperType(Class<?> clazz) {
+        return clazz == Boolean.class || clazz == Byte.class || clazz == Character.class ||
+            clazz == Short.class || clazz == Integer.class || clazz == Long.class ||
+            clazz == Float.class || clazz == Double.class || clazz == Void.class;
     }
 
     /**
@@ -518,26 +533,32 @@ public class SharedProperties {
     }
 
     /**
-     * Get the value for the {@code inputValue} {@link Object} key from a {@link BiMap<>}, otherwise
+     * Get the value for the {@code inputValue} {@link Object} key from a {@link Map}, otherwise
      * default value if key not found in {@code map}.
      *
      * @param key The shared properties {@link String} key value for which the value is being returned.
-     * @param map The {@link BiMap<>} value to get the value from.
+     * @param map The {@link Map} value to get the value from. Its values must be unique for reverse lookup.
      * @param inputValue The {@link Object} key value of the map.
      * @param defaultOutputValue The default {@link boolean} value to return if {@code inputValue} not found in map.
-     *            The default value must exist as a value in the {@link BiMap<>} passed.
+     *            The default value must exist as a value in the {@link Map} passed.
      * @param logErrorOnInvalidValue If {@code true}, then an error will be logged if {@code inputValue}
      *                               was not {@code null} and was not found in the map.
      * @param logTag If log tag to use for logging errors.
      * @return Returns the value for the {@code inputValue} key from the map if it exists. Otherwise
      * returns default value.
      */
-    public static Object getDefaultIfNotInMap(String key, @NonNull BiMap<?, ?> map, Object inputValue, Object defaultOutputValue, boolean logErrorOnInvalidValue, String logTag) {
+    public static Object getDefaultIfNotInMap(String key, @NonNull Map<?, ?> map, Object inputValue, Object defaultOutputValue, boolean logErrorOnInvalidValue, String logTag) {
         Object outputValue = map.get(inputValue);
         if (outputValue == null) {
-            Object defaultInputValue = map.inverse().get(defaultOutputValue);
+            Object defaultInputValue = null;
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                if (Objects.equals(defaultOutputValue, entry.getValue())) {
+                    defaultInputValue = entry.getKey();
+                    break;
+                }
+            }
             if (defaultInputValue == null)
-                Logger.logError(LOG_TAG, "The default output value \"" + defaultOutputValue + "\" for the key \"" + key + "\" does not exist as a value in the BiMap passed to getDefaultIfNotInMap(): " + map.values());
+                Logger.logError(LOG_TAG, "The default output value \"" + defaultOutputValue + "\" for the key \"" + key + "\" does not exist as a value in the Map passed to getDefaultIfNotInMap(): " + map.values());
 
             if (logErrorOnInvalidValue && inputValue != null) {
                 if (key != null)

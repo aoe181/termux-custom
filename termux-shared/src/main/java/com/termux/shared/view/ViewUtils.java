@@ -8,8 +8,10 @@ import android.graphics.Point;
 import android.graphics.Rect;
 import android.os.Build;
 import android.util.TypedValue;
+import android.view.Display;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -189,14 +191,26 @@ public class ViewUtils {
      * @return Returns the display size as {@link Point}.
      */
     public static Point getDisplaySize( @NonNull Context context, boolean activitySize) {
-        // android.view.WindowManager.getDefaultDisplay() and Display.getSize() are deprecated in
-        // API 30 and give wrong values in API 30 for activitySize=false in multi-window
-        androidx.window.layout.WindowMetrics windowMetrics;
-        if (activitySize)
-            windowMetrics = androidx.window.layout.WindowMetricsCalculator.getOrCreate().computeCurrentWindowMetrics(context);
-        else
-            windowMetrics = androidx.window.layout.WindowMetricsCalculator.getOrCreate().computeMaximumWindowMetrics(context);
-        return new Point(windowMetrics.getBounds().width(), windowMetrics.getBounds().height());
+        WindowManager windowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+        if (windowManager != null) {
+            // WindowMetrics is the replacement for Display.getSize()/getRealSize() on API 30+,
+            // and also reports the correct bounds for multi-window mode.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Rect bounds = (activitySize
+                    ? windowManager.getCurrentWindowMetrics()
+                    : windowManager.getMaximumWindowMetrics()).getBounds();
+                return new Point(bounds.width(), bounds.height());
+            }
+
+            Display display = windowManager.getDefaultDisplay();
+            Point size = new Point();
+            if (activitySize)
+                display.getSize(size);
+            else
+                display.getRealSize(size);
+            return size;
+        }
+        return new Point();
     }
 
     /** Convert {@link Rect} to {@link String}. */

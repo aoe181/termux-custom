@@ -5,8 +5,6 @@ import android.os.Bundle;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.google.common.base.Strings;
-
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
@@ -206,7 +204,14 @@ public class DataUtils {
         if (string == null || string.isEmpty())
             return string;
         else
-            return string.replaceAll("(?m)^", Strings.repeat(indent, Math.max(count, 1)));
+            return string.replaceAll("(?m)^", repeatString(indent, Math.max(count, 1)));
+    }
+
+    private static String repeatString(@NonNull String string, int count) {
+        StringBuilder builder = new StringBuilder(string.length() * count);
+        for (int i = 0; i < count; i++)
+            builder.append(string);
+        return builder.toString();
     }
 
 

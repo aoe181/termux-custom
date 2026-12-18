@@ -10,7 +10,6 @@ import android.system.OsConstants;
 
 import androidx.annotation.NonNull;
 
-import com.google.common.base.Joiner;
 import com.termux.shared.R;
 import com.termux.shared.data.DataUtils;
 import com.termux.shared.logger.Logger;
@@ -161,9 +160,9 @@ public class AndroidUtils {
         appendPropertyToMarkdown(markdownString, "HARDWARE", Build.HARDWARE);
         appendPropertyToMarkdown(markdownString, "DEVICE", Build.DEVICE);
 
-        appendPropertyToMarkdown(markdownString, "SUPPORTED_ABIS", Joiner.on(", ").skipNulls().join(Build.SUPPORTED_ABIS));
-        appendPropertyToMarkdown(markdownString, "SUPPORTED_32_BIT_ABIS", Joiner.on(", ").skipNulls().join(Build.SUPPORTED_32_BIT_ABIS));
-        appendPropertyToMarkdown(markdownString, "SUPPORTED_64_BIT_ABIS", Joiner.on(", ").skipNulls().join(Build.SUPPORTED_64_BIT_ABIS));
+        appendPropertyToMarkdown(markdownString, "SUPPORTED_ABIS", joinNonNull(", ", Build.SUPPORTED_ABIS));
+        appendPropertyToMarkdown(markdownString, "SUPPORTED_32_BIT_ABIS", joinNonNull(", ", Build.SUPPORTED_32_BIT_ABIS));
+        appendPropertyToMarkdown(markdownString, "SUPPORTED_64_BIT_ABIS", joinNonNull(", ", Build.SUPPORTED_64_BIT_ABIS));
 
         // If on Android >= 15
         if (Build.VERSION.SDK_INT >= 35) {
@@ -279,6 +278,19 @@ public class AndroidUtils {
         final SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd_HH.mm.ss.SSS");
         df.setTimeZone(TimeZone.getDefault());
         return df.format(new Date());
+    }
+
+    private static String joinNonNull(String delimiter, String[] values) {
+        if (values == null) return "";
+        StringBuilder builder = new StringBuilder();
+        boolean first = true;
+        for (String value : values) {
+            if (value == null) continue;
+            if (!first) builder.append(delimiter);
+            builder.append(value);
+            first = false;
+        }
+        return builder.toString();
     }
 
 }

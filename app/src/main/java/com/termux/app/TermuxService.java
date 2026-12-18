@@ -76,6 +76,20 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
     private final Handler mHandler = new Handler();
 
+    /** Delay before re-applying the foreground notification after a state update. */
+    private static final long NOTIFICATION_REFRESH_RETRY_DELAY_MS = 500L;
+
+    /** Whether the service is currently in foreground mode. */
+    private boolean mIsForeground = false;
+
+    /** Re-applies the current foreground notification once after a state update. */
+    private final Runnable mNotificationRefreshRunnable = () -> {
+        synchronized (TermuxService.this) {
+            if (mIsForeground)
+                applyNotification();
+        }
+    };
+
 
     /** The full implementation of the {@link TerminalSessionClient} interface to be used by {@link TerminalSession}
      * that holds activity references for activity related functions.
@@ -133,8 +147,10 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     public int onStartCommand(Intent intent, int flags, int startId) {
         Logger.logDebug(LOG_TAG, "onStartCommand");
 
-        // Run again in case service is already started and onCreate() is not called
-        runStartForeground();
+        // Start foreground if not already in foreground mode. onCreate() already does
+        // this on initial startup, so avoid re-posting the startup notification here.
+        if (!mIsForeground)
+            runStartForeground();
 
         String action = null;
         if (intent != null) {
@@ -176,6 +192,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     public void onDestroy() {
         Logger.logVerbose(LOG_TAG, "onDestroy");
 
+        mHandler.removeCallbacksAndMessages(null);
+
         TermuxShellUtils.clearTermuxTMPDIR(true);
 
         actionReleaseWakeLock(false);
@@ -211,10 +229,13 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     private void runStartForeground() {
         setupNotificationChannel();
         startForeground(TermuxConstants.TERMUX_APP_NOTIFICATION_ID, buildNotification());
+        mIsForeground = true;
     }
 
     /** Make service leave foreground mode. */
     private void runStopForeground() {
+        mIsForeground = false;
+        mHandler.removeCallbacks(mNotificationRefreshRunnable);
         stopForeground(true);
     }
 
@@ -934,13 +955,26 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         notificationManager.notify(TERMINAL_NOTIFICATION_ID, builder.build());
     }
 
+    /** Post the current foreground service notification. */
+    private void applyNotification() {
+        NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (notificationManager != null)
+            notificationManager.notify(TermuxConstants.TERMUX_APP_NOTIFICATION_ID, buildNotification());
+    }
+
     /** Update the shown foreground service notification after making any changes that affect it. */
     private synchronized void updateNotification() {
         if (mWakeLock == null && mShellManager.mTermuxSessions.isEmpty() && mShellManager.mTermuxTasks.isEmpty()) {
             // Exit if we are updating after the user disabled all locks with no sessions or tasks running.
             requestStopService();
         } else {
-            ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(TermuxConstants.TERMUX_APP_NOTIFICATION_ID, buildNotification());
+            applyNotification();
+            // Several notification updates posted in quick succession during startup can
+            // be dropped by the system. Re-apply the latest notification once after the
+            // burst has settled so it cannot remain stuck on the initial "0 sessions".
+            mHandler.removeCallbacks(mNotificationRefreshRunnable);
+            if (mIsForeground)
+                mHandler.postDelayed(mNotificationRefreshRunnable, NOTIFICATION_REFRESH_RETRY_DELAY_MS);
         }
     }
 

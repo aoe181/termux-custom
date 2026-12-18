@@ -126,6 +126,8 @@
 | 环境 APPS_DIR 复用 | `TermuxShellEnvironment.getEnvironment()` 优先复用 `TermuxAppShellEnvironment` 已缓存的 `TERMUX_APP__DATA_DIR` 拼出 `TERMUX__APPS_DIR`，缺失时才回退 PackageManager 查询，新会话/后台命令少一次 binder IPC |
 | 会话读缓冲 4KB → 64KB | `TermSessionInputReader` 读缓冲对齐 64KB ByteQueue 与主线程接收缓冲，批量输出时减少 pty `read()` 与 `MSG_NEW_INPUT` 次数（交互输入仍立即返回，不增加延迟） |
 | 通知/渲染器热路径 | 前台通知的 3 个 PendingIntent 改为惰性缓存复用；`TerminalRenderer` 记录上次 Paint 颜色/粗体/下划线/斜体/删除线并跳过重复 setter；位图绘制改为复用 Rect/RectF/Paint，不再为每个 cell 分配对象 |
+| 前台通知启动刷新兜底 | `TermuxService` 启动后不再在 `onStartCommand()` 重复 `startForeground()`；会话/任务/唤醒锁状态更新通知后 500ms 再刷新一次，避免冷启动瞬间连续通知被系统丢弃后长期停留在 `0 sessions`；停止服务/销毁时清除待执行刷新 |
+| 冷启动依赖裁剪（emoji2 / Guava / androidx.window） | Manifest 通过 `tools:node="remove"` 移除 `EmojiCompatInitializer`（保留 `ProfileInstallerInitializer`），冷启动不再加载 emoji2；替换全部 Guava 调用点（`Joiner`/`Strings`/`Primitives`/`ImmutableBiMap` 改标准库/轻量不可变 Map；`MoreFiles` 改不跟随符号链接的递归删除），移除 `guava:24.1-jre` 与 `listenablefuture` 占位依赖；`ViewUtils.getDisplaySize()` 改用系统 `WindowMetrics`/`Display`，移除 `androidx.window:window`；`app` 去掉与 `termux-shared` 重复的 Markwon 依赖声明 |
 | ASCII 输出批量写入 | `TerminalEmulator.emitAsciiRun()` 调用新增的 `TerminalRow.setAsciiRun()`：连续可打印 ASCII 一次 `Arrays.fill(mStyle)` + 直接写 `mText`，跳过逐字符 `setChar()` 的边界/宽度检查；宽字符行或位图样式自动回退原路径 |
 | 渲染器判断预计算 | `TerminalRenderer` 构造时预计算 ASCII 字体宽度不匹配表（按实际宽度与单宽两张表），热循环不再逐字符做浮点除法；光标颜色改用局部 `palette` 引用 |
 | 样式刷新去冗余 | 新建会话 `ACTION_RELOAD_STYLE` 时：背景色缓存跳过同色 `decorView.setBackgroundColor()`；`TermuxTerminalViewClient` 复用焦点监听器；`KeyboardUtils` 跳过已生效的输入法 flag / `SOFT_INPUT_ADJUST_RESIZE` 窗口设置；`TermuxService.createTermuxSession()` 的 Debug 日志字符串仅在 Debug 级别构造 |

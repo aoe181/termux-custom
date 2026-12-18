@@ -207,6 +207,18 @@
             </intent-filter>
         </service>
 
+        <!-- Termux does not use EmojiCompat (the terminal renderer draws glyphs itself).
+             Remove its automatic startup initializer to avoid loading emoji2 during cold start,
+             while keeping ProfileInstallerInitializer and other InitializationProvider entries. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+        </provider>
+
 
         <!-- This (or rather, value 2.1 or higher) is needed to make the Samsung Galaxy S8 mark the
         app with "This app is optimized to run in full screen." -->

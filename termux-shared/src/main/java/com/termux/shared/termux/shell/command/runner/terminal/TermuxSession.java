@@ -2,11 +2,11 @@ package com.termux.shared.termux.shell.command.runner.terminal;
 
 import android.content.Context;
 import android.system.OsConstants;
+import android.text.TextUtils;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.google.common.base.Joiner;
 import com.termux.shared.R;
 import com.termux.shared.shell.command.ExecutionCommand;
 import com.termux.shared.shell.command.environment.ShellEnvironmentUtils;
@@ -152,7 +152,7 @@ public class TermuxSession {
             Logger.logDebugExtended(LOG_TAG, executionCommand.toString());
         if (Logger.getLogLevel() >= Logger.LOG_LEVEL_VERBOSE)
             Logger.logVerboseExtended(LOG_TAG, "\"" + executionCommand.getCommandIdAndLabelLogString() + "\" TermuxSession Environment:\n" +
-                Joiner.on("\n").join(environmentArray));
+                TextUtils.join("\n", environmentArray));
 
         if (Logger.getLogLevel() >= Logger.LOG_LEVEL_DEBUG)
             Logger.logDebug(LOG_TAG, "Running \"" + executionCommand.getCommandIdAndLabelLogString() + "\" TermuxSession");
