@@ -272,11 +272,11 @@ public class BaselineProfileGenerator {
         // DrawerLayout's usable edge zone on the CI emulator ends just beyond ~8% of the
         // screen width, so keep starts at or closer to the edge than the proven 8% gesture.
         int[][] gestures = new int[][]{
-            {width * 8 / 100, height * 35 / 100, width * 65 / 100, height * 35 / 100, 25},
-            {width * 8 / 100, height * 50 / 100, width * 65 / 100, height * 50 / 100, 25},
-            {width * 7 / 100, height * 42 / 100, width * 65 / 100, height * 42 / 100, 25},
-            {width * 6 / 100, height * 42 / 100, width * 65 / 100, height * 42 / 100, 25},
-            {width * 5 / 100, height * 42 / 100, width * 65 / 100, height * 42 / 100, 25}
+            {width * 8 / 100, height * 35 / 100, width * 65 / 100, height * 35 / 100, 100},
+            {width * 8 / 100, height * 50 / 100, width * 65 / 100, height * 50 / 100, 100},
+            {width * 7 / 100, height * 42 / 100, width * 65 / 100, height * 42 / 100, 100},
+            {width * 6 / 100, height * 42 / 100, width * 65 / 100, height * 42 / 100, 100},
+            {width * 5 / 100, height * 42 / 100, width * 65 / 100, height * 42 / 100, 100}
         };
         if (tryOpenDrawer(device, target, gestures)) {
             return;
@@ -294,11 +294,11 @@ public class BaselineProfileGenerator {
         int width = device.getDisplayWidth();
         int height = device.getDisplayHeight();
         int[][] gestures = new int[][]{
-            {width * 92 / 100, height * 35 / 100, width * 35 / 100, height * 35 / 100, 25},
-            {width * 92 / 100, height * 50 / 100, width * 35 / 100, height * 50 / 100, 25},
-            {width * 93 / 100, height * 42 / 100, width * 35 / 100, height * 42 / 100, 25},
-            {width * 94 / 100, height * 42 / 100, width * 35 / 100, height * 42 / 100, 25},
-            {width * 95 / 100, height * 42 / 100, width * 35 / 100, height * 42 / 100, 25}
+            {width * 92 / 100, height * 35 / 100, width * 35 / 100, height * 35 / 100, 100},
+            {width * 92 / 100, height * 50 / 100, width * 35 / 100, height * 50 / 100, 100},
+            {width * 93 / 100, height * 42 / 100, width * 35 / 100, height * 42 / 100, 100},
+            {width * 94 / 100, height * 42 / 100, width * 35 / 100, height * 42 / 100, 100},
+            {width * 95 / 100, height * 42 / 100, width * 35 / 100, height * 42 / 100, 100}
         };
         if (tryOpenDrawer(device, target, gestures)) {
             return;
